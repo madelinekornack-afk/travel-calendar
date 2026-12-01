@@ -27,6 +27,7 @@
       --hotel: #7A5C99;
       --appt: #D9A441;
       --plans: #6B8E4E;
+      --maxi: #3D4A5C;
       --longform: #C8664A;
       --short: #D9A441;
       --shoot: #3F7F8C;
@@ -203,6 +204,7 @@
     :is(.trip-badge, .legend-swatch, .chip .dot).hotel { background: var(--hotel); }
     :is(.trip-badge, .legend-swatch, .chip .dot).appt { background: var(--appt); }
     :is(.trip-badge, .legend-swatch, .chip .dot).plans { background: var(--plans); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).maxi { background: var(--maxi); }
     :is(.trip-badge, .legend-swatch, .chip .dot).longform { background: var(--longform); }
     :is(.trip-badge, .legend-swatch, .chip .dot).short { background: var(--short); }
     :is(.trip-badge, .legend-swatch, .chip .dot).shoot { background: var(--shoot); }
@@ -710,7 +712,7 @@
     // trips.created_by. To add a color: add a line here and a CSS variable.
     const COLORS = {
       personal: [['trip', 'Trip'], ['flight', 'Flight'], ['hotel', 'Hotel'],
-                 ['appt', 'Appointment'], ['plans', 'Plans']],
+                 ['appt', 'Appointment'], ['plans', 'Plans'], ['maxi', 'Maxinomics']],
       maxinomics: [['longform', 'Long form'], ['short', 'Short'], ['shoot', 'Shoot'],
                    ['event', 'Event'], ['ad', 'Advertisement']],
     };
