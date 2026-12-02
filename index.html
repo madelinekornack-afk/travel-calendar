@@ -742,6 +742,10 @@
       ['nosocial', 'No social media', '📵', 'No social'],
     ];
     let goalLogs = {};       // { 'YYYY-MM-DD': { strength_upper: 1, workout: 0.5, ... } }
+    let runMiles = {};       // { 'YYYY-MM-DD': 3.1 } for runs logged in miles
+    // A run of 2.25 miles or more counts as a whole workout; a shorter one as half.
+    const runCount = miles => miles >= 2.25 ? 1 : 0.5;
+    const MILES_FROM_YEAR = 2027;  // the yearly miles total starts in 2027
     let goalsUnlocked = false;
 
     // Each goal accumulates over the year: the balance is what's done minus
@@ -836,6 +840,14 @@
     }
     const fmtCount = n => n % 1 ? (Math.floor(n) || '') + '½' : String(n);
 
+    // Miles run this year, counted from 2027 on.
+    function milesLine() {
+      const year = new Date().getFullYear();
+      if (year < MILES_FROM_YEAR) return `<br>Miles count starts ${MILES_FROM_YEAR}`;
+      const miles = Object.entries(runMiles).filter(([d]) => d.startsWith(year + '-')).reduce((a, [, m]) => a + m, 0);
+      return `<br>🏃 ${Math.round(miles * 10) / 10} miles in ${year}`;
+    }
+
     function renderGoals() {
       const el = document.getElementById('goals');
       // Don't redraw under someone typing a focus total.
@@ -849,7 +861,7 @@
       const todayLog = goalLogs[today] || {};
       el.innerHTML = GOALS.map(goal => {
         const s = goalStatus(goal);
-        const sub = goal.per === 'week' ? `This week: ${fmtCount(s.done)} of ${fmtCount(goal.target)}`
+        const sub = goal.per === 'week' ? `This week: ${fmtCount(s.done)} of ${fmtCount(goal.target)}${goal.label === 'Workouts' ? milesLine() : ''}`
           : goal.per === 'month' ? `${new Date().toLocaleDateString('en-US', { month: 'long' })}: ${fmtCount(s.done)} of ${goal.target} · ${fmtCount(s.total)} this year`
           : `${s.total} days this year`;
         const buttons = goal.buttons.map(([kind, label]) => {
@@ -940,7 +952,8 @@
       if (!log || activeCalendar !== 'personal') return '';
       return LOG_KINDS.filter(([kind]) => log[kind]).map(([kind, label, icon]) => {
         const n = log[kind];
-        const amount = n === 1 ? '' : n === 0.5 ? '½' : `×${fmtCount(n)}`;
+        const amount = kind === 'workout' && runMiles[dateStr] ? `${runMiles[dateStr]}mi`
+          : n === 1 ? '' : n === 0.5 ? '½' : `×${fmtCount(n)}`;
         return `<span class="log-icon" title="${label}${amount ? ' ' + amount : ''}">${icon}${amount ? `<small>${amount}</small>` : ''}</span>`;
       }).join('');
     }
@@ -949,11 +962,15 @@
       const db = getWriteClient({ prompt: false });
       if (!db) { goalsUnlocked = false; return; }
       // This year counts toward the goals; last year still shows on the calendar.
-      const { data, error } = await db.from('goal_logs').select('day,kind,count')
+      const { data, error } = await db.from('goal_logs').select('day,kind,count,miles')
         .gte('day', (new Date().getFullYear() - 1) + '-01-01').range(0, 9999);
       if (error) { console.error('Error fetching goals:', error); return; }
       goalLogs = {};
-      data.forEach(r => { (goalLogs[r.day] ||= {})[r.kind] = Number(r.count); });
+      runMiles = {};
+      data.forEach(r => {
+        (goalLogs[r.day] ||= {})[r.kind] = Number(r.count);
+        if (r.kind === 'workout' && r.miles != null) runMiles[r.day] = Number(r.miles);
+      });
       goalsUnlocked = true;
 
       const { data: focus } = await db.from('focus_hours').select('hours')
@@ -969,19 +986,21 @@
       renderCalendar();
     };
 
-    async function setLog(day, kind, count) {
+    async function setLog(day, kind, count, miles = null) {
       const db = getWriteClient();
       if (!db) return;
+      if (miles != null) count = miles > 0 ? runCount(miles) : 0;
       // Counts go in halves: 1 by default, 0.5 for a half workout.
       count = Math.max(0, Math.round((kind === 'nosocial' ? Math.min(count, 1) : count) * 2) / 2);
       try {
         const { data, error } = count
-          ? await db.from('goal_logs').upsert({ day, kind, count, updated_at: new Date().toISOString() }).select()
+          ? await db.from('goal_logs').upsert({ day, kind, count, miles: kind === 'workout' ? miles : null, updated_at: new Date().toISOString() }).select()
           : await db.from('goal_logs').delete().eq('day', day).eq('kind', kind).select();
         if (error) throw error;
         if (count && !data.length) rejectBadKey();
         const log = (goalLogs[day] ||= {});
         if (count) log[kind] = count; else delete log[kind];
+        if (kind === 'workout') { if (count && miles) runMiles[day] = miles; else delete runMiles[day]; }
         goalsUnlocked = true;
         renderGoals();
         renderCalendar();
@@ -997,8 +1016,21 @@
     window.logToday = (kind) => {
       const today = toLocalDateStr(new Date());
       const n = (goalLogs[today] || {})[kind] || 0;
+      if (kind === 'workout') {
+        const miles = askMiles(runMiles[today]);
+        if (miles != null) setLog(today, kind, 0, miles);
+        return;
+      }
       setLog(today, kind, kind === 'nosocial' ? (n ? 0 : 1) : n + 1);
     };
+
+    // Runs are logged in miles. Returns null if she cancels.
+    function askMiles(current) {
+      const answer = prompt('How many miles? (2.25 or more counts as 1 workout, less as ½)', current || '');
+      if (answer === null || answer.trim() === '') return null;
+      const miles = parseFloat(answer);
+      return isNaN(miles) || miles < 0 ? null : Math.round(miles * 100) / 100;
+    }
 
     function renderDayLog(day) {
       const box = document.getElementById('dayLog');
@@ -1009,6 +1041,13 @@
       document.getElementById('dayLogRows').innerHTML = LOG_KINDS.map(([kind, label, icon]) => {
         const n = log[kind] || 0;
         const max = kind === 'nosocial' ? 1 : 99;
+        if (kind === 'workout') {
+          const miles = runMiles[day] || '';
+          const note = n ? (miles ? ` <small>= ${fmtCount(n)}</small>` : ` <small>${fmtCount(n)}, no miles</small>`) : '';
+          return `<div class="log-row"><span>${icon} ${label}${note}</span><span class="stepper">
+            <input type="number" inputmode="decimal" min="0" step="0.01" data-kind="workout" data-miles="1" value="${miles}" placeholder="0" aria-label="Run miles"> mi
+          </span></div>`;
+        }
         // The number is typeable, so a half workout is "+" then 0.5.
         const value = kind === 'nosocial' ? `<b>${n}</b>`
           : `<input type="number" inputmode="decimal" min="0" step="0.5" data-kind="${kind}" value="${n}" aria-label="${label} count">`;
@@ -1026,7 +1065,8 @@
     });
     document.getElementById('dayLogRows').addEventListener('change', (e) => {
       const input = e.target.closest('input');
-      if (input) setLog(document.getElementById('dayLog').dataset.day, input.dataset.kind, Number(input.value) || 0);
+      if (input && input.dataset.miles) setLog(document.getElementById('dayLog').dataset.day, 'workout', 0, Number(input.value) || 0);
+      else if (input) setLog(document.getElementById('dayLog').dataset.day, input.dataset.kind, Number(input.value) || 0);
     });
 
     // Save reads "Done" while there is only logging to finish.
