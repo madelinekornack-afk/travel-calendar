@@ -196,9 +196,21 @@
       z-index: 10;
       color: #fff;
       transition: filter 0.15s;
+      user-select: none;
+      -webkit-user-select: none;
     }
 
     .multi-day-event:hover { filter: brightness(0.92); }
+
+    /* A bar being dragged floats above the grid; the day under it lights up. */
+    .multi-day-event.dragging {
+      z-index: 50;
+      opacity: 0.9;
+      pointer-events: none;
+      transition: none;
+      box-shadow: 0 4px 12px rgba(0,0,0,.25);
+      cursor: grabbing;
+    }
 
     /* One color per key, shared by bars, legend swatches and chip dots. */
     :is(.trip-badge, .legend-swatch, .chip .dot).trip { background: var(--trip); }
@@ -1224,6 +1236,21 @@
       return `${y}-${m}-${day}`;
     }
 
+    // Bars sort by start day, then the order set by dragging, then longest first.
+    function barOrder(a, b) {
+      const cmp = a.start_date.split('T')[0].localeCompare(b.start_date.split('T')[0]);
+      if (cmp !== 0) return cmp;
+      const pa = a.position ?? Infinity, pb = b.position ?? Infinity;
+      if (pa !== pb) return pa < pb ? -1 : 1;
+      return b.end_date.split('T')[0].localeCompare(a.end_date.split('T')[0]);
+    }
+
+    function shiftDate(dateStr, days) {
+      const d = new Date(dateStr.split('T')[0] + 'T12:00');
+      d.setDate(d.getDate() + days);
+      return toLocalDateStr(d);
+    }
+
     // Mobile infinite scroll state
     let mobileWeeksBefore = 0;
     let mobileWeeksAfter = 8;
@@ -1286,11 +1313,7 @@
             }
           });
         }
-        weekMultiDay.sort((a, b) => {
-          const cmp = a.start_date.split('T')[0].localeCompare(b.start_date.split('T')[0]);
-          if (cmp !== 0) return cmp;
-          return b.end_date.split('T')[0].localeCompare(a.end_date.split('T')[0]);
-        });
+        weekMultiDay.sort(barOrder);
 
         html += `<div class="week-grid">`;
 
@@ -1333,7 +1356,7 @@
           const width = cellWidth * daysShown;
 
           html += `
-            <div class="multi-day-event trip-badge ${trip.created_by || 'unset'}" ${trip.notes ? `title="${escapeHtml(trip.notes)}"` : ''} style="left: calc(${left}% + 4px); width: calc(${width}% - 8px); top: ${topPx}px;" onclick="event.stopPropagation(); editTrip('${trip.id}')">
+            <div class="multi-day-event trip-badge ${trip.created_by || 'unset'}" data-id="${trip.id}" ${trip.notes ? `title="${escapeHtml(trip.notes)}"` : ''} style="left: calc(${left}% + 4px); width: calc(${width}% - 8px); top: ${topPx}px;" onclick="event.stopPropagation(); editTrip('${trip.id}')">
               ${escapeHtml(trip.name)}${trip.notes ? ' <span class="has-notes" aria-label="has details">·</span>' : ''}
             </div>
           `;
@@ -1463,6 +1486,127 @@
       document.querySelectorAll('.day.picking').forEach(d => d.classList.remove('picking'));
       openTripModal(lo, hi);
     });
+
+    // Drag a bar to another day to move it, or up and down within a day to
+    // reorder. Mouse drags start after a small move; touch needs a long press
+    // so a normal swipe still scrolls.
+    let drag = null;
+    let suppressClick = false;
+    function dayAt(x, y) {
+      const el = document.elementsFromPoint(x, y).find(n => n.classList && n.classList.contains('day'));
+      return el || null;
+    }
+    function markDrop(dayEl) {
+      document.querySelectorAll('.day.picking').forEach(d => d.classList.remove('picking'));
+      if (dayEl) dayEl.classList.add('picking');
+    }
+    function startDrag() {
+      if (!drag) return;
+      drag.live = true;
+      drag.bar.classList.add('dragging');
+      if (navigator.vibrate) navigator.vibrate(10);
+    }
+    function endDrag() {
+      if (!drag) return;
+      clearTimeout(drag.timer);
+      drag.bar.classList.remove('dragging');
+      drag.bar.style.transform = '';
+      markDrop(null);
+      drag = null;
+    }
+    calendarEl.addEventListener('pointerdown', (e) => {
+      const bar = e.target.closest('.multi-day-event');
+      if (!bar || e.button !== 0) return;
+      const grabDay = dayAt(e.clientX, e.clientY);
+      if (!grabDay) return;
+      drag = { bar, id: bar.dataset.id, grabDate: grabDay.dataset.date, x: e.clientX, y: e.clientY,
+               live: false, touch: e.pointerType !== 'mouse' };
+      if (drag.touch) drag.timer = setTimeout(startDrag, 350);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.live) {
+        const dist = Math.hypot(dx, dy);
+        if (drag.touch && dist > 8) endDrag();
+        else if (!drag.touch && dist > 5) startDrag();
+        if (!drag || !drag.live) return;
+      }
+      drag.bar.style.transform = `translate(${dx}px, ${dy}px)`;
+      markDrop(dayAt(e.clientX, e.clientY));
+    });
+    // While a touch drag is live, stop the page from scrolling under it.
+    window.addEventListener('touchmove', (e) => {
+      if (drag && drag.live) e.preventDefault();
+    }, { passive: false });
+    window.addEventListener('pointercancel', endDrag);
+    window.addEventListener('pointerup', (e) => {
+      if (!drag) return;
+      if (!drag.live) { endDrag(); return; }
+      const { id, grabDate } = drag;
+      const dayEl = dayAt(e.clientX, e.clientY);
+      endDrag();
+      // Let the click that follows this release land (and be swallowed) before
+      // the redraw replaces the bar it would land on.
+      suppressClick = true;
+      setTimeout(() => {
+        suppressClick = false;
+        if (dayEl) dropTrip(id, grabDate, dayEl, e.clientY);
+      }, 0);
+    });
+    // The click that ends a drag must not also open the edit box.
+    calendarEl.addEventListener('click', (e) => {
+      if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; }
+    }, true);
+
+    async function dropTrip(id, grabDate, dayEl, dropY) {
+      const trip = trips.find(t => t.id === id);
+      if (!trip) return;
+      const delta = Math.round((new Date(dayEl.dataset.date + 'T12:00') - new Date(grabDate + 'T12:00')) / 864e5);
+      const newStart = shiftDate(trip.start_date, delta);
+      const newEnd = shiftDate(trip.end_date, delta);
+
+      // Bars that start on the same day, in the order they show now. The
+      // dropped bar goes in above the first one whose middle is below the drop.
+      const week = dayEl.closest('.week-grid');
+      const peers = trips
+        .filter(t => t.id !== id && !CYCLE_KEYS.includes(t.created_by) && t.start_date.split('T')[0] === newStart)
+        .sort(barOrder);
+      let index = peers.length;
+      for (let i = 0; i < peers.length; i++) {
+        const el = week.querySelector(`.multi-day-event[data-id="${peers[i].id}"]`);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (dropY < r.top + r.height / 2) { index = i; break; }
+      }
+      const ordered = [...peers.slice(0, index), trip, ...peers.slice(index)];
+
+      const db = getWriteClient();
+      if (!db) return;
+      const old = trips.map(t => ({ ...t }));
+      const writes = [];
+      ordered.forEach((t, i) => {
+        const change = {};
+        if (t.position !== i) change.position = i;
+        if (t === trip && delta) { change.start_date = newStart; change.end_date = newEnd; }
+        if (!Object.keys(change).length) return;
+        Object.assign(t, change);
+        writes.push(db.from('trips').update(change).eq('id', t.id).select('id'));
+      });
+      if (!writes.length) return;
+      renderCalendar();
+      try {
+        const results = await Promise.all(writes);
+        const bad = results.find(r => r.error);
+        if (bad) throw bad.error;
+        if (results.some(r => !r.data || !r.data.length)) rejectBadKey();
+      } catch (error) {
+        console.error('Error moving trip:', error);
+        trips = old;
+        renderCalendar();
+        showMessage('Could not move it: ' + error.message, 'error');
+      }
+    }
 
     window.closeModal = () => {
       document.getElementById('tripModal').classList.remove('active');
