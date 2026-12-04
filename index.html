@@ -463,6 +463,9 @@
     .log-icon small { font-size: 11px; font-weight: 600; color: var(--ink-soft); margin-left: 1px; }
     .cycle-icon { pointer-events: auto; cursor: pointer; }
     .cycle-icon.projected { opacity: 0.45; }
+    .fertile-1 { opacity: 0.3; filter: saturate(0.5); }
+    .fertile-2 { opacity: 0.65; }
+    .fertile-3 { filter: saturate(1.6) drop-shadow(0 0 2px rgba(80, 160, 60, 0.55)); }
 
     /* Log steppers at the top of a day's box. */
     .day-log { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
@@ -963,22 +966,29 @@
 
     // Periods show as an icon on the date line, not as bars. Fertile days are
     // worked out from them: ovulation about 14 days before the next period,
-    // fertile from 5 days before ovulation to the day after. After the last
+    // fertile from 5 days before ovulation to the day after. The odds peak in
+    // the 2 days before ovulation and on the day itself (level 3), are fair
+    // 3 to 4 days before (level 2) and low at the edges (level 1). After the last
     // period entered, the next one is projected from the average cycle.
     const CYCLE_KEYS = ['period', 'fertile'];
-    let fertileCache = { trips: null, days: new Set() };
+    let fertileCache = { trips: null, days: new Map() };
+    const FERTILE_LEVEL = { '-5': 1, '-4': 2, '-3': 2, '-2': 3, '-1': 3, '0': 3, '1': 1 };
+    const FERTILE_LABEL = ['', 'Possibly fertile', 'Fertile', 'Most fertile'];
     function fertileDays() {
       if (fertileCache.trips === trips) return fertileCache.days;
       const starts = [...new Set(trips.filter(t => t.created_by === 'period')
         .map(t => t.start_date.split('T')[0]))].sort();
-      const days = new Set();
+      const days = new Map();  // date -> level 1..3
       if (starts.length >= 2) {
         const gaps = starts.slice(1).map((d, i) => Math.round((new Date(d) - new Date(starts[i])) / 864e5));
         const avg = Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length);
         const nexts = [...starts.slice(1), addDays(starts[starts.length - 1], avg)];
         nexts.forEach(next => {
           const ovulation = addDays(next, -14);
-          for (let k = -5; k <= 1; k++) days.add(addDays(ovulation, k));
+          for (let k = -5; k <= 1; k++) {
+            const d = addDays(ovulation, k);
+            days.set(d, Math.max(days.get(d) || 0, FERTILE_LEVEL[k]));
+          }
         });
       }
       fertileCache = { trips, days };
@@ -989,7 +999,8 @@
       if (activeCalendar !== 'personal') return '';
       const periods = trips.filter(t => t.created_by === 'period' && t.start_date.split('T')[0] === dateStr)
         .map(t => `<span class="log-icon cycle-icon${t.name.includes('?') ? ' projected' : ''}" title="${escapeHtml(t.name)} (click to change)" onclick="event.stopPropagation(); editTrip('${t.id}')">🩸</span>`);
-      if (fertileDays().has(dateStr)) periods.push('<span class="log-icon" title="Likely fertile (estimate)">🌱</span>');
+      const level = fertileDays().get(dateStr);
+      if (level) periods.push(`<span class="log-icon fertile-${level}" title="${FERTILE_LABEL[level]} (estimate)">🌱</span>`);
       return periods.join('');
     }
 
