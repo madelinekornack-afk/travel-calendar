@@ -321,6 +321,7 @@
     }
 
     .form-group input,
+    .form-group textarea,
     .form-group select {
       width: 100%;
       padding: 8px 10px;
@@ -332,6 +333,7 @@
     }
 
     .form-group input:focus,
+    .form-group textarea:focus,
     .form-group select:focus {
       outline: none;
       border-color: var(--ink-soft);
@@ -613,6 +615,11 @@
         <div class="form-group">
           <label for="tripName">What</label>
           <input type="text" id="tripName" autocomplete="off" placeholder="Hawaii, dentist, launch day">
+        </div>
+
+        <div class="form-group">
+          <label for="tripNotes">Details <span style="font-weight:400;color:var(--muted)">(optional)</span></label>
+          <textarea id="tripNotes" rows="3" placeholder="Address, times, what to bring" style="resize:vertical;font-family:inherit;line-height:1.4"></textarea>
         </div>
 
         <div class="date-row">
@@ -1276,8 +1283,8 @@
           const width = cellWidth * daysShown;
 
           html += `
-            <div class="multi-day-event trip-badge ${trip.created_by || 'unset'}" style="left: calc(${left}% + 4px); width: calc(${width}% - 8px); top: ${topPx}px;" onclick="event.stopPropagation(); editTrip('${trip.id}')">
-              ${escapeHtml(trip.name)}
+            <div class="multi-day-event trip-badge ${trip.created_by || 'unset'}" ${trip.notes ? `title="${escapeHtml(trip.notes)}"` : ''} style="left: calc(${left}% + 4px); width: calc(${width}% - 8px); top: ${topPx}px;" onclick="event.stopPropagation(); editTrip('${trip.id}')">
+              ${escapeHtml(trip.name)}${trip.notes ? ' <span class="has-notes" aria-label="has details">·</span>' : ''}
             </div>
           `;
         });
@@ -1315,6 +1322,7 @@
       selectedTrip = trip;
       document.getElementById('modalTitle').textContent = 'Edit';
       document.getElementById('tripName').value = trip.name;
+      document.getElementById('tripNotes').value = trip.notes || '';
       document.getElementById('tripStartDate').value = trip.start_date.split('T')[0];
       document.getElementById('tripEndDate').value = trip.end_date.split('T')[0];
       document.getElementById('tripCalendar').value = trip.calendar;
@@ -1418,6 +1426,7 @@
       const endDate = document.getElementById('tripEndDate').value;
       const createdBy = document.getElementById('tripPerson').value;
       const calendar = document.getElementById('tripCalendar').value;
+      const notes = document.getElementById('tripNotes').value.trim() || null;
 
       // With a day's log open, an empty name just means "done logging".
       if (!name && document.getElementById('dayLog').dataset.day) {
@@ -1445,7 +1454,7 @@
         if (selectedTrip) {
           const { data, error } = await db
             .from('trips')
-            .update({ name, start_date: startDate, end_date: endDate, created_by: createdBy || null, calendar })
+            .update({ name, start_date: startDate, end_date: endDate, created_by: createdBy || null, calendar, notes })
             .eq('id', selectedTrip.id)
             .select();
           if (error) throw error;
@@ -1454,7 +1463,7 @@
         } else {
           const { data, error } = await db
             .from('trips')
-            .insert({ name, start_date: startDate, end_date: endDate, created_by: createdBy || null, calendar })
+            .insert({ name, start_date: startDate, end_date: endDate, created_by: createdBy || null, calendar, notes })
             .select();
           if (error) throw error;
           if (!data || data.length === 0) rejectBadKey();
