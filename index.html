@@ -867,6 +867,9 @@
       const whole = Math.floor(a);
       return sign + (a % 1 ? (whole || '') + '½' : whole);
     }
+    // A day either counts or not. Against a half-a-day pace, ½ ahead means one
+    // day you could skip, and ½ behind means one more day needed, so round away from zero.
+    const wholeDays = n => Math.sign(n) * Math.ceil(Math.abs(n));
     const fmtCount = n => n % 1 ? (Math.floor(n) || '') + '½' : String(n);
 
     // Miles run this year, counted from 2027 on.
@@ -900,7 +903,7 @@
         return `
           <div class="goal ${s.onTrack ? '' : 'behind'}">
             <div class="goal-top"><span>${goal.label}</span><span class="pace">${s.onTrack ? 'On track' : 'Behind'}</span></div>
-            <div class="goal-bal">${goal.per === 'day' ? fmtBalance(s.balance)
+            <div class="goal-bal">${goal.per === 'day' ? fmtBalance(wholeDays(s.balance))
               : `${fmtBalance(s.balance + s.done - goal.target)} <small>by ${periodEndLabel(goal.per, today)}</small>`}</div>
             <div class="goal-sub">${sub}</div>
             <div class="goal-left">${s.left ? `${goal.per === 'day' ? Math.ceil(s.left) + ' days' : fmtCount(Math.ceil(s.left * 2) / 2)} to go by ${new Date(s.yearEnd + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'Year goal covered'}</div>
