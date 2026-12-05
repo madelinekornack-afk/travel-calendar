@@ -1762,13 +1762,33 @@
         const res = await callNotion({ action: 'list' });
         if (res.error === 'no_token') notionState = 'no_token';
         else if (res.error) { notionState = 'error'; console.error('Notion:', res.error); }
-        else { notionCards = res.cards || []; notionState = 'ok'; }
+        else { notionCards = res.cards || []; notionState = 'ok'; syncBlockNames(); }
       } catch (e) {
         notionState = 'error';
         console.error('Notion:', e);
       }
       renderDaySide();
     };
+
+    // A card renamed in Notion renames its block here too.
+    function syncBlockNames() {
+      const byId = new Map(notionCards.map(c => [c.id, c]));
+      let changed = false;
+      dayBlocks.forEach(b => {
+        const c = b.notion_id && byId.get(b.notion_id);
+        if (!c || c.title === b.title) return;
+        const change = { title: c.title, color: cardColor(c.title) };
+        Object.assign(b, change);
+        changed = true;
+        if (!String(b.id).startsWith('tmp-'))
+          writeBlock(db => db.from('day_blocks').update(change).eq('id', b.id).select(), 'rename it');
+      });
+      if (changed) renderDay();
+    }
+
+    // Pick up Notion edits when you come back to the page, and every 2 minutes.
+    window.addEventListener('focus', () => { if (dayMode && !dd) refreshNotion(); });
+    setInterval(() => { if (dayMode && !dd && !document.hidden) refreshNotion(); }, 120000);
 
     window.saveNotionKey = async (e) => {
       e.preventDefault();
@@ -1799,6 +1819,7 @@
       dayBlocks = b.data || [];
       dayTrips = (t.data || []).filter(x => !CYCLE_KEYS.includes(x.created_by));
       renderDay();
+      if (notionState === 'ok') syncBlockNames();
     }
 
     function shiftDay(n) {
