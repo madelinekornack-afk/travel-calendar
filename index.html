@@ -2002,9 +2002,25 @@
       if (b.notion_id) notionSync({ action: 'unschedule', id: b.notion_id, day: b.day });
     }
 
+    // "1h", "1.5h", "1h30", "20m", "45 min" -> minutes. Null if it isn't a length.
+    function parseLength(text) {
+      const t = text.trim().toLowerCase();
+      let m = t.match(/^(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)(?:\s*(\d+)\s*(?:m|min|mins)?)?$/);
+      if (m) return Math.round(parseFloat(m[1]) * 60 + (+m[2] || 0));
+      m = t.match(/^(\d+)\s*(?:m|min|mins|minutes)?$/);
+      return m ? +m[1] : null;
+    }
+
     async function createOwnBlock(start, end) {
-      const title = (prompt(`What was ${fmtMin(start)}–${fmtMin(end)}?`) || '').trim();
-      if (!title) { renderDay(); return; }
+      const raw = (prompt(`What is it? Add a length to change ${fmtMin(start)}–${fmtMin(end)}, like "Meditate 20m" or "Gimbal 2h".`) || '').trim();
+      if (!raw) { renderDay(); return; }
+      // A length at the end of the name sets how long it is.
+      let title = raw;
+      const tail = raw.match(/^(.*\S)\s+(\d+(?:\.\d+)?\s*(?:h|hr|hrs|hour|hours)(?:\s*\d+\s*(?:m|min|mins)?)?|\d+\s*(?:m|min|mins|minutes))$/i);
+      if (tail) {
+        const len = parseLength(tail[2]);
+        if (len >= 5) { title = tail[1]; end = Math.min(DAY_END, start + len); }
+      }
       const row = { day: dayDate, title, color: cardColor(title), start_min: start, end_min: end };
       const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
       dayBlocks.push(temp);
@@ -2193,12 +2209,11 @@
       const b = dayBlocks.find(x => x.id === el.dataset.block);
       if (!b) return;
       const cur = b.end_min - b.start_min;
-      const ans = (prompt('How long? (minutes, or like 1.5h or 1h30)', cur >= 60 && cur % 60 === 0 ? `${cur / 60}h` : String(cur)) || '').trim().toLowerCase();
+      const ans = (prompt('How long? (like 20, 20m, 1.5h or 1h30)', cur >= 60 && cur % 60 === 0 ? `${cur / 60}h` : String(cur)) || '').trim().toLowerCase();
       if (!ans) return;
-      const hm = ans.match(/^(\d+(?:\.\d+)?)\s*h(?:\s*(\d+)\s*m?)?$/);
-      const mins = hm ? Math.round(parseFloat(hm[1]) * 60 + (+hm[2] || 0)) : parseInt(ans, 10);
-      if (!mins || mins < SNAP) return;
-      const end = Math.min(DAY_END, b.start_min + snap(mins));
+      const mins = parseLength(ans);
+      if (!mins || mins < 5) return;
+      const end = Math.min(DAY_END, b.start_min + mins);
       if (end !== b.end_min) updateBlock(b, { end_min: end });
     });
 
