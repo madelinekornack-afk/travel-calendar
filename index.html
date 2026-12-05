@@ -443,6 +443,9 @@
     .day-add:hover { border-color: var(--muted); color: var(--ink); }
     .day-note { font-size: 12px; color: var(--ink-soft); line-height: 1.45; margin-top: 10px; }
     .day-note.error { color: var(--accent); }
+    .notion-key { margin-top: 8px; display: flex; gap: 6px; }
+    .notion-key input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 13px; background: #fff; }
+    .notion-key button { border: 1px solid var(--ink); background: var(--ink); color: var(--paper); border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
     .day-allday { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; padding-left: 52px; }
     .day-allday .trip-badge { position: static; font-size: 12px; padding: 2px 8px; border-radius: 4px; color: #fff; }
     .day-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
@@ -1765,6 +1768,23 @@
       renderDaySide();
     };
 
+    window.saveNotionKey = async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('notionKeyInput');
+      const token = input.value.trim();
+      if (!token) return;
+      input.disabled = true;
+      try {
+        const res = await callNotion({ action: 'set_token', token });
+        if (res.error) throw new Error(res.error);
+        input.value = '';
+        await refreshNotion();
+      } catch (err) {
+        input.disabled = false;
+        showMessage(err.message, 'error');
+      }
+    };
+
     async function loadDay() {
       const db = getWriteClient();
       if (!db) return;
@@ -1819,7 +1839,8 @@
       note.className = 'day-note' + (notionState === 'error' ? ' error' : '');
       note.innerHTML =
         notionState === 'loading' ? 'Loading Notion…'
-        : notionState === 'no_token' ? 'Notion is not connected yet. Add the Notion key to Supabase to see your Now and Today cards here.'
+        : notionState === 'no_token' ? `Notion is not connected yet. Paste your Notion key here once. It is kept on the server, not on this page.
+            <form class="notion-key" onsubmit="saveNotionKey(event)"><input type="password" id="notionKeyInput" placeholder="ntn_…" autocomplete="off"><button type="submit">Connect</button></form>`
         : notionState === 'error' ? 'Could not read Notion. Try ↻ Refresh.'
         : cards.length ? 'Drag a card onto a time, or tap it and then tap a time.'
         : notionCards.length ? 'Everything is on the timeline.' : 'Nothing in Now or Today on your Notion board.';
