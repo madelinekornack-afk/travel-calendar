@@ -468,7 +468,15 @@
     .dblock .acts { position: absolute; top: 2px; right: 4px; display: flex; gap: 2px; }
     .dblock .acts button { border: none; background: rgba(255,255,255,.7); border-radius: 4px; width: 22px; height: 20px; cursor: pointer; font-size: 12px; color: var(--ink-soft); }
     .dblock .acts button:hover { color: var(--ink); background: #fff; }
-    .dblock .grip { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
+    /* Grab the top or bottom edge to change when it starts or ends. A small bar shows on hover. */
+    .dblock .grip { position: absolute; left: 0; right: 0; height: 10px; cursor: ns-resize; z-index: 2; }
+    .dblock .grip.bottom { bottom: 0; }
+    .dblock .grip.top { top: 0; right: 56px; }
+    .dblock .grip::after { content: ''; position: absolute; left: 50%; width: 32px; height: 4px; margin-left: -16px; border-radius: 2px; background: var(--ink-soft); opacity: 0; transition: opacity .15s; }
+    .dblock .grip.bottom::after { bottom: 2px; }
+    .dblock .grip.top::after { top: 2px; }
+    .dblock:hover .grip::after, .dblock.dragging .grip::after { opacity: .55; }
+    @media (hover: none) { .dblock .grip::after { opacity: .4; } }
     .dblock.fixed { cursor: default; color: #fff; border: none; padding-right: 8px; opacity: .92; z-index: 2; }
     .dblock.dragging, .dcard.dragging { opacity: .85; box-shadow: 0 6px 16px rgba(0,0,0,.18); z-index: 50; pointer-events: none; }
     .drag-ghost { position: fixed; z-index: 1000; pointer-events: none; width: 240px; opacity: .9; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
@@ -1920,7 +1928,8 @@
               <button data-act="done" title="${b.done ? 'Not done' : 'Done'}">✓</button>
               <button data-act="remove" title="Take off the timeline">×</button>
             </div>
-            <div class="grip"></div>
+            <div class="grip top"></div>
+            <div class="grip bottom"></div>
           </div>`;
       });
       if (dayDate === toLocalDateStr(new Date())) {
@@ -2052,7 +2061,8 @@
         return;
       }
       if (!card && !blockEl) return;
-      const kind = card ? 'card' : e.target.closest('.grip') ? 'resize' : 'move';
+      const grip = e.target.closest('.grip');
+      const kind = card ? 'card' : grip ? (grip.classList.contains('top') ? 'resizeTop' : 'resize') : 'move';
       const b = blockEl && dayBlocks.find(x => x.id === blockEl.dataset.block);
       dd = { kind, el: card || blockEl, cardId: card && card.dataset.card, block: b,
              x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse',
@@ -2127,10 +2137,20 @@
         dd.el.style.top = (start - DAY_START) * pxPerMin + 'px';
         dd.el.style.opacity = overTimeline(e.clientX, e.clientY) ? '' : '.35';
       } else {
-        const end = Math.max(dd.block.start_min + SNAP, Math.min(DAY_END, snap(minuteAt(e.clientY))));
-        dd.el.style.height = (end - dd.block.start_min) * pxPerMin - 2 + 'px';
+        const [s2, e2] = resizeRange(dd, e.clientY);
+        dd.el.style.top = (s2 - DAY_START) * pxPerMin + 'px';
+        dd.el.style.height = (e2 - s2) * pxPerMin - 2 + 'px';
+        const when = dd.el.querySelector('.when');
+        if (when) when.textContent = `${fmtMin(s2)}–${fmtMin(e2)}`;
+        else dd.el.querySelector('.t').insertAdjacentHTML('afterend', `<div class="when">${fmtMin(s2)}–${fmtMin(e2)}</div>`);
       }
     });
+    function resizeRange(d, clientY) {
+      const m = snap(minuteAt(clientY));
+      return d.kind === 'resizeTop'
+        ? [Math.max(DAY_START, Math.min(d.block.end_min - SNAP, m)), d.block.end_min]
+        : [d.block.start_min, Math.max(d.block.start_min + SNAP, Math.min(DAY_END, m))];
+    }
     window.addEventListener('touchmove', (e) => { if (dd && dd.live) e.preventDefault(); }, { passive: false });
     window.addEventListener('pointercancel', () => { if (dd) { dayDragEnd(); renderDay(); } });
     window.addEventListener('pointerup', (e) => {
@@ -2161,8 +2181,25 @@
         else renderDay();
         return;
       }
-      const end = Math.max(d.block.start_min + SNAP, Math.min(DAY_END, snap(m)));
-      if (end !== d.block.end_min) updateBlock(d.block, { end_min: end }); else renderDay();
+      const [s2, e2] = resizeRange(d, e.clientY);
+      if (s2 !== d.block.start_min || e2 !== d.block.end_min) updateBlock(d.block, { start_min: s2, end_min: e2 });
+      else renderDay();
+    });
+
+    // Double-click a block to type how long it is: "90", "1.5h", "1h30".
+    document.getElementById('dayTimeline').addEventListener('dblclick', (e) => {
+      const el = e.target.closest('.dblock[data-block]');
+      if (!el || e.target.closest('button')) return;
+      const b = dayBlocks.find(x => x.id === el.dataset.block);
+      if (!b) return;
+      const cur = b.end_min - b.start_min;
+      const ans = (prompt('How long? (minutes, or like 1.5h or 1h30)', cur >= 60 && cur % 60 === 0 ? `${cur / 60}h` : String(cur)) || '').trim().toLowerCase();
+      if (!ans) return;
+      const hm = ans.match(/^(\d+(?:\.\d+)?)\s*h(?:\s*(\d+)\s*m?)?$/);
+      const mins = hm ? Math.round(parseFloat(hm[1]) * 60 + (+hm[2] || 0)) : parseInt(ans, 10);
+      if (!mins || mins < SNAP) return;
+      const end = Math.min(DAY_END, b.start_min + snap(mins));
+      if (end !== b.end_min) updateBlock(b, { end_min: end });
     });
 
     // Keep the red "now" line moving.
