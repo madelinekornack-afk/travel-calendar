@@ -472,6 +472,8 @@
     .dblock.fixed { cursor: default; color: #fff; border: none; padding-right: 8px; opacity: .92; z-index: 2; }
     .dblock.dragging, .dcard.dragging { opacity: .85; box-shadow: 0 6px 16px rgba(0,0,0,.18); z-index: 50; pointer-events: none; }
     .drag-ghost { position: fixed; z-index: 1000; pointer-events: none; width: 240px; opacity: .9; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
+    .dblock.preview { pointer-events: none; border: 1.5px dashed var(--ink); background: rgba(255,255,255,.6); z-index: 5; padding-right: 8px; }
+    .day-timeline { cursor: crosshair; }
     .day-drop-line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ink); z-index: 5; pointer-events: none; }
     body.day-mode .calendar-wrapper, body.day-mode .legend { display: none; }
     .day-phone-nav { display: none; }
@@ -1842,7 +1844,7 @@
         : notionState === 'no_token' ? `Notion is not connected yet. Paste your Notion key here once. It is kept on the server, not on this page.
             <form class="notion-key" onsubmit="saveNotionKey(event)"><input type="password" id="notionKeyInput" placeholder="ntn_…" autocomplete="off"><button type="submit">Connect</button></form>`
         : notionState === 'error' ? 'Could not read Notion. Try ↻ Refresh.'
-        : cards.length ? 'Drag a card onto a time, or tap it and then tap a time.'
+        : cards.length ? 'Drag a card onto a time, or tap it and then tap a time. To add something else, drag down on an empty spot.'
         : notionCards.length ? 'Everything is on the timeline.' : 'Nothing in Now or Today on your Notion board.';
     }
 
@@ -1970,13 +1972,24 @@
       if (b.notion_id) notionSync({ action: 'unschedule', id: b.notion_id, day: b.day });
     }
 
+    async function createOwnBlock(start, end) {
+      const title = (prompt(`What was ${fmtMin(start)}–${fmtMin(end)}?`) || '').trim();
+      if (!title) { renderDay(); return; }
+      const row = { day: dayDate, title, color: cardColor(title), start_min: start, end_min: end };
+      const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
+      dayBlocks.push(temp);
+      renderDay();
+      const data = await writeBlock(db => db.from('day_blocks').insert(row).select(), 'add it');
+      if (data) { Object.assign(temp, data[0]); renderDay(); }
+    }
+
     window.addOwnBlock = async () => {
       const title = (prompt('What do you want to block out?') || '').trim();
       if (!title) return;
       const now = new Date();
       const base = dayDate === toLocalDateStr(now) ? now.getHours() * 60 + now.getMinutes() + 15 : 9 * 60;
       const start = clampStart(snap(base), 60);
-      const row = { day: dayDate, title, color: '', start_min: start, end_min: start + 60 };
+      const row = { day: dayDate, title, color: cardColor(title), start_min: start, end_min: start + 60 };
       const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
       dayBlocks.push(temp);
       renderDay();
@@ -2010,6 +2023,13 @@
       if (e.button !== 0 || e.target.closest('button')) return;
       const card = e.target.closest('.dcard');
       const blockEl = e.target.closest('.dblock[data-block]');
+      // Press on an empty spot and drag down to draw a new block.
+      if (!card && !blockEl && e.target.closest('#dayTimeline')) {
+        const start = Math.max(DAY_START, Math.min(DAY_END - SNAP, Math.floor(minuteAt(e.clientY) / SNAP) * SNAP));
+        dd = { kind: 'create', startMin: start, x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse' };
+        if (dd.touch) dd.timer = setTimeout(() => dayDragStart(), 300);
+        return;
+      }
       if (!card && !blockEl) return;
       const kind = card ? 'card' : e.target.closest('.grip') ? 'resize' : 'move';
       const b = blockEl && dayBlocks.find(x => x.id === blockEl.dataset.block);
@@ -2018,9 +2038,23 @@
              grabMin: b ? minuteAt(e.clientY) - b.start_min : 0 };
       if (dd.touch) dd.timer = setTimeout(() => dayDragStart(), 300);
     });
+    function drawRange(d, clientY) {
+      const m = Math.max(DAY_START, Math.min(DAY_END, snap(minuteAt(clientY))));
+      const s = Math.min(d.startMin, m), e = Math.max(d.startMin + SNAP, m, s + SNAP);
+      return [s, e];
+    }
     function dayDragStart() {
       if (!dd) return;
       dd.live = true;
+      if (dd.kind === 'create') {
+        const p = document.createElement('div');
+        p.className = 'dblock preview';
+        p.style.cssText = 'left:4px;right:4px';
+        document.getElementById('dayTimeline').appendChild(p);
+        dd.el = p;
+        if (navigator.vibrate) navigator.vibrate(10);
+        return;
+      }
       if (dd.kind === 'card') {
         const g = dd.el.cloneNode(true);
         g.classList.add('drag-ghost');
@@ -2033,7 +2067,8 @@
       if (!dd) return;
       clearTimeout(dd.timer);
       if (dd.ghost) dd.ghost.remove();
-      dd.el.classList.remove('dragging');
+      if (dd.kind === 'create') { if (dd.el) dd.el.remove(); }
+      else dd.el.classList.remove('dragging');
       document.querySelectorAll('.day-drop-line').forEach(n => n.remove());
       dd = null;
     }
@@ -2054,7 +2089,12 @@
         if (!dd.touch && dist > 5) dayDragStart();
         if (!dd || !dd.live) return;
       }
-      if (dd.kind === 'card') {
+      if (dd.kind === 'create') {
+        const [s, e2] = drawRange(dd, e.clientY);
+        dd.el.style.top = (s - DAY_START) * pxPerMin + 'px';
+        dd.el.style.height = (e2 - s) * pxPerMin - 2 + 'px';
+        dd.el.innerHTML = `<div class="when">${fmtMin(s)}–${fmtMin(e2)}</div>`;
+      } else if (dd.kind === 'card') {
         dd.ghost.style.left = e.clientX - 20 + 'px';
         dd.ghost.style.top = e.clientY - 14 + 'px';
         const over = overTimeline(e.clientX, e.clientY);
@@ -2075,6 +2115,14 @@
     window.addEventListener('pointerup', (e) => {
       if (!dd) return;
       const d = dd;
+      if (d.kind === 'create') {
+        const [s, e2] = d.live ? drawRange(d, e.clientY) : [d.startMin, Math.min(DAY_END, d.startMin + DEFAULT_LEN)];
+        dayDragEnd();
+        // A plain click with a card picked places that card (the click handler does it).
+        if (!d.live && selectedCard) return;
+        setTimeout(() => createOwnBlock(s, e2), 0);
+        return;
+      }
       if (!d.live) {
         dayDragEnd();
         if (d.kind === 'card') { selectedCard = selectedCard === d.cardId ? null : d.cardId; renderDaySide(); }
