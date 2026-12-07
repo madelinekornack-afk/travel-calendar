@@ -439,6 +439,7 @@
     .dcard .st { font-size: 10px; font-weight: 600; color: #4E8A5F; text-transform: uppercase; margin-right: 4px; }
     :is(.dcard, .dblock).c-m { background: #E7EFE9; border-color: #CFDDD3; }
     :is(.dcard, .dblock).c-ret { background: #F7F0DA; border-color: #E8DDB8; }
+    :is(.dcard, .dblock).c-phil { background: #E3EDF4; border-color: #C9DBE7; }
     .day-add { width: 100%; border: 1px dashed var(--line); background: none; border-radius: 8px; padding: 7px; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
     .day-add:hover { border-color: var(--muted); color: var(--ink); }
     .day-note { font-size: 12px; color: var(--ink-soft); line-height: 1.45; margin-top: 10px; }
@@ -1733,7 +1734,12 @@
     let selectedCard = null;
     const pxPerMin = HOUR_PX / 60;
 
-    const cardColor = title => /^\s*M\s*-/.test(title) ? 'c-m' : /^\s*Return\b/i.test(title) ? 'c-ret' : '';
+    // A card's color follows its Notion Tag, as the board does: Ask Phil =
+    // blue, Maxinomics = green. The old name code "M -" still means green.
+    const cardColor = (title, tags = []) =>
+      tags.includes('Ask Phil') ? 'c-phil'
+      : tags.includes('Maxinomics') || /^\s*M\s*-/.test(title) ? 'c-m'
+      : /^\s*Return\b/i.test(title) ? 'c-ret' : '';
     const fmtMin = m => {
       const h = Math.floor(m / 60) % 24, mm = m % 60;
       return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''}${h < 12 ? 'am' : 'pm'}`;
@@ -1778,14 +1784,15 @@
       renderDaySide();
     };
 
-    // A card renamed in Notion renames its block here too.
+    // A card renamed or re-tagged in Notion renames or recolors its block here too.
     function syncBlockNames() {
       const byId = new Map(notionCards.map(c => [c.id, c]));
       let changed = false;
       dayBlocks.forEach(b => {
         const c = b.notion_id && byId.get(b.notion_id);
-        if (!c || c.title === b.title) return;
-        const change = { title: c.title, color: cardColor(c.title) };
+        if (!c) return;
+        const change = { title: c.title, color: cardColor(c.title, c.tags) };
+        if (change.title === b.title && change.color === (b.color || '')) return;
         Object.assign(b, change);
         changed = true;
         if (!String(b.id).startsWith('tmp-'))
@@ -1865,7 +1872,7 @@
       const cards = notionCards.filter(c => !placed.has(c.id));
       const box = document.getElementById('dayCards');
       box.innerHTML = cards.map(c => `
-        <div class="dcard ${cardColor(c.title)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}${escapeHtml(c.title)}</div>`).join('');
+        <div class="dcard ${cardColor(c.title, c.tags)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}${escapeHtml(c.title)}</div>`).join('');
       const note = document.getElementById('dayNote');
       note.className = 'day-note' + (notionState === 'error' ? ' error' : '');
       note.innerHTML =
@@ -1976,7 +1983,7 @@
       const card = notionCards.find(c => c.id === cardId);
       if (!card) return;
       const start = clampStart(snap(startMin), DEFAULT_LEN);
-      const row = { day: dayDate, notion_id: card.id, title: card.title, color: cardColor(card.title),
+      const row = { day: dayDate, notion_id: card.id, title: card.title, color: cardColor(card.title, card.tags),
                     start_min: start, end_min: start + DEFAULT_LEN };
       const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
       dayBlocks.push(temp);
