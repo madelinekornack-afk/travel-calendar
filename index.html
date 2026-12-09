@@ -2693,12 +2693,17 @@
         focusLine(lines[at + 1]);
       }
     });
-    // Saves wait a tick, so the redraw they cause keeps the line just moved to.
+    // Leaving a line saves it, with no Enter needed: clicking away, Close,
+    // Esc or a click outside the panel all count. Text left on the new-item
+    // line becomes an item. Saves wait a tick, so the redraw they cause keeps
+    // the line just moved to.
     panelEl.addEventListener('focusout', (e) => {
       if (quietRender || !panelCard) return;
       const t = e.target, id = panelCard, v = t.value;
       if (t.id === 'cpTitle') setTimeout(() => renameCard(id, v), 0);
-      else if (t.dataset.act === 'text') {
+      else if (t.id === 'cpNew') {
+        if (v.trim()) { t.value = ''; setTimeout(() => addItem(id, v.trim()), 0); }
+      } else if (t.dataset.act === 'text') {
         const itemId = t.closest('[data-item]').dataset.item;
         setTimeout(() => v.trim() ? renameItem(id, itemId, v.trim()) : deleteItem(id, itemId), 0);
       }
