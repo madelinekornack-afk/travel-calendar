@@ -491,16 +491,12 @@
     .day-phone-nav { display: none; }
 
     /* ===== Board tab: the Notion board, live, with a checklist in each card.
-       It shares the Day view: the columns replace the card list and the
-       day's timeline docks on the right, so cards drag straight onto a time. */
+       It reuses the Day view with the columns in place of the card list
+       and the timeline hidden (she plans times on the Day tab). */
     .board-wrap { display: none; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
     body.board-mode .board-wrap { display: flex; }
     body.board-mode .day-side { display: none; }
-    body.board-mode .day-main { flex: 0 0 290px; border-left: 1px solid var(--line); padding-left: 10px; }
-    .dock-head { display: none; font-family: var(--serif); font-size: 17px; font-weight: 500; margin: 2px 0 6px; }
-    .dock-head span { color: var(--muted); font-weight: 400; }
-    body.board-mode .dock-head { display: block; }
-    body.board-mode .day-allday { padding-left: 0; }
+    body.board-mode .day-main, body.board-mode .nav-buttons { display: none; }
     .board-bar { font-size: 12px; color: var(--muted); margin: 2px 0 8px; display: flex; gap: 10px; align-items: baseline; min-height: 18px; line-height: 1.45; }
     .board-bar.error { color: var(--accent); }
     .board-bar button { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0; }
@@ -508,7 +504,7 @@
     .board-bar .notion-key { margin-top: 0; }
     .board { flex: 1; min-height: 0; display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; }
     .board.stale .bcol { opacity: .55; }
-    .bcol { flex: 1 0 185px; max-width: 290px; display: flex; flex-direction: column; min-height: 0; border-radius: 10px; background: var(--col-bg, var(--paper-dim)); padding: 6px; }
+    .bcol { flex: 1 0 185px; max-width: 320px; display: flex; flex-direction: column; min-height: 0; border-radius: 10px; background: var(--col-bg, var(--paper-dim)); padding: 6px; }
     .bcol.over { box-shadow: inset 0 0 0 2px var(--ink); }
     .bcol-head { display: flex; align-items: center; gap: 6px; padding: 2px 3px 8px; font-size: 12px; }
     .bcol-head .pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px 1px 7px; border-radius: 999px; background: var(--pill-bg); color: var(--pill-ink); font-weight: 500; }
@@ -560,6 +556,21 @@
     .cp-status { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 14px; }
     .cp-status button { border: 1px solid var(--line); background: #fff; color: var(--ink-soft); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
     .cp-status button.on { border-color: var(--ink); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+    .cp-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 14px; }
+    .cp-tags button { border: 1px dashed var(--line); background: #fff; color: var(--muted); border-radius: 4px; padding: 2px 8px; font-size: 12px; cursor: pointer; }
+    .cp-tags button:hover { color: var(--ink); border-color: var(--muted); }
+    .cp-tags button.on { border: 1px solid transparent; background: var(--tag-bg); color: var(--tag-ink); font-weight: 500; }
+    .cp-tags button.on::after { content: ' ✓'; }
+    /* Notion's tag colors, light mode. */
+    .tag-default, .tag-gray { --tag-bg: #E3E2E0; --tag-ink: #32302C; }
+    .tag-brown { --tag-bg: #EEE0DA; --tag-ink: #442A1E; }
+    .tag-orange { --tag-bg: #FADEC9; --tag-ink: #49290E; }
+    .tag-yellow { --tag-bg: #FDECC8; --tag-ink: #402C1B; }
+    .tag-green { --tag-bg: #DBEDDB; --tag-ink: #1C3829; }
+    .tag-blue { --tag-bg: #D3E5EF; --tag-ink: #183347; }
+    .tag-purple { --tag-bg: #E8DEEE; --tag-ink: #412454; }
+    .tag-pink { --tag-bg: #F5E0E9; --tag-ink: #4C2337; }
+    .tag-red { --tag-bg: #FFE2DD; --tag-ink: #5D1715; }
     .cp-label { font-size: 11px; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
     .cp-items { margin-bottom: 6px; }
     .cp-item { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
@@ -569,8 +580,9 @@
     .cp-item.on input { text-decoration: line-through; color: var(--muted); }
     .cp-item .del { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 15px; width: 22px; }
     .cp-item .del:hover { color: var(--ink); }
-    .cp-new { width: 100%; border: 1px dashed var(--line); border-radius: 6px; background: #fff; padding: 6px 8px; font-size: 14px; font-family: inherit; color: var(--ink); outline: none; }
-    .cp-new:focus { border-style: solid; border-color: var(--muted); }
+    .cp-newline .ck { cursor: default; opacity: .45; }
+    .cp-item input.cp-new::placeholder { color: var(--muted); }
+    .cp-keys { font-size: 11px; color: var(--muted); margin-top: 4px; }
     .cp-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
     .cp-foot .btn-danger, .cp-foot .btn-primary { padding: 6px 12px; font-size: 13px; }
     /* A short message at the bottom of the screen, with Undo when it helps. */
@@ -744,7 +756,6 @@
       .tabs button { padding: 5px 10px; }
       /* Board on a phone: columns scroll sideways, the page scrolls down,
          and the timeline stays on the Day tab. Long-press a card to drag it. */
-      body.board-mode .day-main { display: none; }
       .board-wrap { display: none; }
       body.board-mode .board-wrap { display: block; }
       .board { overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 12px; align-items: flex-start; }
@@ -814,7 +825,6 @@
         <div class="day-note" id="dayNote"></div>
       </div>
       <div class="day-main">
-        <div class="dock-head" id="dockHead"></div>
         <div class="day-allday" id="dayAllDay"></div>
         <div class="day-scroll" id="dayScroll"><div class="day-timeline" id="dayTimeline"></div></div>
       </div>
@@ -1856,12 +1866,25 @@
     let selectedCard = null;
     const pxPerMin = HOUR_PX / 60;
 
-    // A card's color follows its Notion Tag, as the board does: Ask Phil =
-    // blue, Maxinomics = green. The old name code "M -" still means green.
-    const cardColor = (title, tags = []) =>
-      tags.includes('Ask Phil') ? 'c-phil'
-      : tags.includes('Maxinomics') || /^\s*M\s*-/.test(title) ? 'c-m'
-      : /^\s*Return\b/i.test(title) ? 'c-ret' : '';
+    // Card colors copy the color rules of "View I use" in her Notion app, in
+    // the same order: the first match wins (read from the app 2026-12-08).
+    // Grey for Paused (her "waiting" column) and Backlog beats the Ask Phil
+    // tag; "Ask Phil" typed in the name stays blue everywhere. Name tests
+    // ignore case, as Notion's "contains" does.
+    const nameHas = (c, text) => (c.title || '').toLowerCase().includes(text.toLowerCase());
+    const tagged = (c, tag) => (c.tags || []).includes(tag);
+    const COLOR_RULES = [
+      [c => nameHas(c, 'Ask Phil'), 'c-phil'],
+      [c => c.status === 'Paused' || c.status === 'Backlog', 'c-grey'],
+      [c => nameHas(c, 'M -'), 'c-m'],
+      [c => tagged(c, 'Ask Phil'), 'c-phil'],
+      [c => tagged(c, 'Maxinomics'), 'c-m'],
+      [c => nameHas(c, 'Wedding - Shop'), 'c-shop'],
+      [c => nameHas(c, 'Wedding'), 'c-wed'],
+      [c => nameHas(c, 'Return'), 'c-ret'],
+    ];
+    const boardColor = c => (COLOR_RULES.find(([test]) => test(c)) || [, ''])[1];
+    const cardColor = (title, tags = []) => boardColor({ title, tags });
     const fmtMin = m => {
       const h = Math.floor(m / 60) % 24, mm = m % 60;
       return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''}${h < 12 ? 'am' : 'pm'}`;
@@ -1906,14 +1929,24 @@
     let writesInFlight = 0;
     let lastWriteEnd = 0;
     let boardLoading = null;
+    let tagOptions = [];         // the Tag choices on her Notion board: [{ name, color }]
+    let tagsAt = 0;
     try {
       const c = JSON.parse(localStorage.getItem(BOARD_CACHE) || 'null');
-      if (c && Array.isArray(c.cards)) { boardCards = c.cards; boardAt = c.at; boardItems = c.items || {}; }
+      if (c && Array.isArray(c.cards)) { boardCards = c.cards; boardAt = c.at; boardItems = c.items || {}; tagOptions = c.tags || []; }
     } catch {}
     const isOpenStatus = s => s === 'Now' || s === 'Today';
 
+    async function loadTagOptions() {
+      tagsAt = Date.now();
+      try {
+        const res = await callNotion({ action: 'schema' });
+        if (Array.isArray(res.tags)) { tagOptions = res.tags; saveBoardCache(); renderCardPanel(); }
+      } catch (e) { console.error('Notion tags:', e); }
+    }
+
     function saveBoardCache() {
-      try { localStorage.setItem(BOARD_CACHE, JSON.stringify({ at: boardAt, cards: boardCards, items: boardItems })); } catch {}
+      try { localStorage.setItem(BOARD_CACHE, JSON.stringify({ at: boardAt, cards: boardCards, items: boardItems, tags: tagOptions })); } catch {}
     }
 
     window.refreshNotion = () => refreshBoard();
@@ -1937,6 +1970,7 @@
             saveBoardCache();
             queueItems();
             syncBlockNames();
+            if (Date.now() - tagsAt > 600000) loadTagOptions();   // a tag made in Notion shows within 10 minutes
           }
         } catch (e) {
           notionState = 'error';
@@ -2041,7 +2075,6 @@
       const d = new Date(dayDate + 'T12:00:00');
       const dayHtml = `${d.toLocaleDateString('en-US', { weekday: 'long' })} <span class="year">${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>`;
       document.getElementById('monthTitle').innerHTML = boardMode ? 'Board' : dayHtml;
-      document.getElementById('dockHead').innerHTML = dayHtml;
       document.getElementById('dayPhoneTitle').textContent = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     }
 
@@ -2244,17 +2277,6 @@
     const shortTitle = t => (t || 'Untitled').length > 40 ? t.slice(0, 38) + '…' : (t || 'Untitled');
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const fmtCardDate = d => d ? new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
-    // Card colors follow the Notion board's color rules, first match wins.
-    function boardColor(c) {
-      const t = (c.title || '').toLowerCase(), tags = c.tags || [];
-      if (tags.includes('Ask Phil') || t.includes('ask phil')) return 'c-phil';
-      if (c.status === 'Paused' || c.status === 'Backlog') return 'c-grey';
-      if (t.includes('m -') || tags.includes('Maxinomics')) return 'c-m';
-      if (t.includes('wedding - shop')) return 'c-shop';
-      if (t.includes('wedding')) return 'c-wed';
-      if (t.includes('return')) return 'c-ret';
-      return '';
-    }
 
     let addingIn = null;       // the column whose add box is open
     let boardDirty = false;    // a redraw waited for a drag to end
@@ -2332,7 +2354,7 @@
       else if (!boardAt) html = 'Loading Notion…';
       else {
         html = `<span>Live from Notion · ${fmtClock(boardAt)}</span><button onclick="refreshNotion()" title="Reload from Notion">↻</button>
-          <span>${isMobile ? 'Tap a card to open it. Long-press to drag it.' : 'Click a card to open its checklist. Drag it to a column, Done, or a time.'}</span>`;
+          <span>${isMobile ? 'Tap a card to open it. Long-press to drag it.' : 'Click a card to open its checklist and tags. Drag it to another column or to Done.'}</span>`;
         // The key "Calendar Day tab" expires 2027-12-05: warn two weeks ahead.
         if (toLocalDateStr(new Date()) >= '2027-11-21')
           html += `<span class="error">Your Notion key expires Dec 5, 2027. Make a new personal access token and paste it here. ${NOTION_KEY_FORM}</span>`;
@@ -2424,6 +2446,17 @@
       redrawCards();
       syncBlockNames();
       await boardWrite({ action: 'rename', id, title }, 'rename it', () => { c.title = old; redrawCards(); syncBlockNames(); });
+    }
+
+    // Tags: one click on a chip adds or removes it. Colors follow at once.
+    async function toggleTag(id, tag) {
+      const c = boardCards.find(x => x.id === id) || offBoard.get(id);
+      if (!c || isTmp(id) || !notionReady()) return;
+      const old = c.tags || [];
+      c.tags = old.includes(tag) ? old.filter(t => t !== tag) : [...old, tag];
+      redrawCards();
+      syncBlockNames();
+      await boardWrite({ action: 'tags', id, tags: c.tags }, 'change the tags', () => { c.tags = old; redrawCards(); syncBlockNames(); });
     }
 
     async function deleteCard(id) {
@@ -2557,6 +2590,8 @@
       panelCard = id;
       document.getElementById('cardModal').classList.add('active');
       renderCardPanel();
+      // With a mouse, the cursor waits on the next checklist line.
+      if (!isMobile) focusLine(panelEl.querySelector('#cpNew') || panelEl.querySelector('#cpTitle'));
       // Read this card's checklist now, ahead of the others.
       itemQueue = [id, ...itemQueue.filter(x => x !== id)];
       pumpItems();
@@ -2584,6 +2619,8 @@
         <div class="cp-meta">${c.date ? fmtCardDate(c.date) + ' · ' : ''}<a href="${escapeHtml(c.url || '#')}" target="_blank" rel="noopener">Open in Notion</a></div>
         <div class="cp-status">${[...BOARD_COLUMNS, 'Done'].map(s =>
           `<button type="button" data-status="${s}" class="${c.status === s ? 'on' : ''}">${s}</button>`).join('')}</div>
+        ${tagOptions.length ? `<div class="cp-tags" aria-label="Tags">${tagOptions.map(o =>
+          `<button type="button" data-tag="${escapeHtml(o.name)}" class="tag-${escapeHtml(o.color || 'default')} ${(c.tags || []).includes(o.name) ? 'on' : ''}">${escapeHtml(o.name)}</button>`).join('')}</div>` : ''}
         ${isDivider(c) ? '' : `
           <div class="cp-label">Checklist</div>
           <div class="cp-items">${it ? it.items.map(i => `
@@ -2592,7 +2629,8 @@
               <input value="${escapeHtml(i.text)}" data-act="text" maxlength="500" aria-label="Checklist item">
               <button type="button" class="del" data-act="del" title="Remove item">×</button>
             </div>`).join('') : '<div class="hint">Loading the checklist…</div>'}</div>
-          <input class="cp-new" id="cpNew" placeholder="+ Add an item, then Enter" maxlength="500" enterkeyhint="done">
+          <div class="cp-item cp-newline"><span class="ck"></span><input class="cp-new" id="cpNew" placeholder="Add an item" maxlength="500" enterkeyhint="next" aria-label="New checklist item"></div>
+          <div class="cp-keys">${isMobile ? 'Return adds the item and starts the next one.' : 'Enter or Shift+Enter starts the next item. Backspace on an empty item removes it.'}</div>
           ${it && it.other ? '<div class="hint">This card also has notes. Open it in Notion to see them.</div>' : ''}`}
         <div class="cp-foot">
           <button type="button" class="btn-danger" data-act="delete-card">Delete card</button>
@@ -2609,6 +2647,8 @@
       const id = panelCard;
       const st = e.target.closest('[data-status]');
       if (st) { moveCard(id, st.dataset.status); return; }
+      const tg = e.target.closest('[data-tag]');
+      if (tg) { toggleTag(id, tg.dataset.tag); return; }
       const act = e.target.closest('[data-act]')?.dataset.act;
       const itemId = e.target.closest('[data-item]')?.dataset.item;
       if (act === 'check') toggleItem(id, itemId);
@@ -2616,23 +2656,43 @@
       else if (act === 'delete-card') deleteCard(id);
       else if (act === 'close') closeCardPanel();
     });
+    // The title, the items and the new-item line work like lines of a note:
+    // Enter or Shift+Enter goes to a new checklist line, Backspace on an
+    // empty line goes back (an emptied item is removed), arrows move between.
+    function focusLine(el) {
+      if (!el) return;
+      el.focus();
+      const n = el.value.length;
+      try { el.setSelectionRange(n, n); } catch {}
+    }
     panelEl.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || e.isComposing) return;
-      e.preventDefault();
-      if (e.target.id === 'cpNew') {
-        const t = e.target.value.trim();
-        if (t) { e.target.value = ''; addItem(panelCard, t); }
-      } else if (e.target.tagName === 'INPUT') e.target.blur();
+      const t = e.target;
+      if (t.tagName !== 'INPUT' || e.isComposing) return;
+      const lines = [...panelEl.querySelectorAll('#cpTitle, .cp-item input')];
+      const at = lines.indexOf(t);
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (t.id === 'cpNew') {
+          const v = t.value.trim();
+          if (v) { t.value = ''; addItem(panelCard, v); }
+        } else focusLine(panelEl.querySelector('#cpNew') || t);
+      } else if (at > 0 && (e.key === 'ArrowUp'
+          || (e.key === 'Backspace' && t.value === '' && (t.id === 'cpNew' || t.dataset.act === 'text')))) {
+        e.preventDefault();
+        focusLine(lines[at - 1]);
+      } else if (e.key === 'ArrowDown' && at >= 0 && at < lines.length - 1) {
+        e.preventDefault();
+        focusLine(lines[at + 1]);
+      }
     });
+    // Saves wait a tick, so the redraw they cause keeps the line just moved to.
     panelEl.addEventListener('focusout', (e) => {
       if (quietRender || !panelCard) return;
-      const t = e.target;
-      if (t.id === 'cpTitle') renameCard(panelCard, t.value);
+      const t = e.target, id = panelCard, v = t.value;
+      if (t.id === 'cpTitle') setTimeout(() => renameCard(id, v), 0);
       else if (t.dataset.act === 'text') {
         const itemId = t.closest('[data-item]').dataset.item;
-        const v = t.value.trim();
-        if (v) renameItem(panelCard, itemId, v);
-        else deleteItem(panelCard, itemId);
+        setTimeout(() => v.trim() ? renameItem(id, itemId, v.trim()) : deleteItem(id, itemId), 0);
       }
     });
 
