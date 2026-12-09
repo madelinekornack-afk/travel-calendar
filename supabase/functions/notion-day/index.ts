@@ -8,6 +8,9 @@
 // columns, delete (to Notion's trash, so Undo can restore it) and a checklist
 // inside each card. Checklist items are Notion to-do blocks in the card's
 // page, so the Notion app shows the same list when the card is opened.
+// Tags (2026-12-08): `schema` lists the Tag options with their Notion colors,
+// and `tags` sets a card's tags. Only existing options are offered; new tags
+// are made in Notion.
 //
 // The Notion key comes from the NOTION_TOKEN secret, or else from app_secrets
 // (RLS on, no policies, so only this function's service role can read it);
@@ -159,6 +162,21 @@ Deno.serve(async (req) => {
     if (action === "board") {
       const cards = await query(token, { property: "Status", status: { does_not_equal: "Done" } });
       return json({ cards, at: new Date().toISOString() });
+    }
+
+    if (action === "schema") {
+      const ds = await notion(token, `data_sources/${DS}`, "GET");
+      const tags = (ds.properties?.Tag?.multi_select?.options || []).map((o: any) => ({ name: o.name, color: o.color }));
+      return json({ tags });
+    }
+
+    if (action === "tags") {
+      const names = Array.isArray(b.tags) ? b.tags.filter((t: unknown) => typeof t === "string" && t.trim()).slice(0, 20) : null;
+      if (!names) return json({ error: "bad_request" }, 400);
+      const p = await notion(token, `pages/${need(b.id, "id")}`, "PATCH", {
+        properties: { Tag: { multi_select: names.map((name: string) => ({ name: name.slice(0, 100) })) } },
+      });
+      return json({ card: card(p) });
     }
 
     if (action === "create") {
