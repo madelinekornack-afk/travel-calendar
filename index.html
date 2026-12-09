@@ -2290,6 +2290,7 @@
     const fmtCardDate = d => d ? new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
 
     let addingIn = null;       // the column whose add box is open
+    let afterDrag = false;     // the click that ends a drag is not a click on the column
     let boardDirty = false;    // a redraw waited for a drag to end
     let quietRender = false;   // redrawing: ignore the focusout this causes
     const itemWriteAt = {};      // when each card's checklist was last changed here
@@ -2916,19 +2917,26 @@
 
     // ----- Board clicks: +, checkboxes, × -----
     const boardEl = document.getElementById('board');
+    // Open a column's add box. Text left in another column's box is added there first.
+    function openAdd(status) {
+      const open = boardEl.querySelector('.badd');
+      if (open && addingIn === status) { open.focus(); return; }
+      if (open && open.value.trim()) { const t = open.value.trim(); open.value = ''; createCard(addingIn, t); }
+      addingIn = status;
+      renderBoard();
+      const input = boardEl.querySelector('.badd');
+      if (input) { input.focus(); input.scrollIntoView({ block: 'nearest' }); }
+    }
     boardEl.addEventListener('click', (e) => {
       const add = e.target.closest('[data-add]');
-      if (add) {
-        addingIn = add.dataset.add;
-        renderBoard();
-        const input = boardEl.querySelector('.badd');
-        if (input) { input.focus(); input.scrollIntoView({ block: 'nearest' }); }
-        return;
-      }
+      if (add) { openAdd(add.dataset.add); return; }
       const ck = e.target.closest('[data-check]');
       if (ck) { toggleItem(ck.dataset.of, ck.dataset.check); return; }
       const del = e.target.closest('[data-del]');
-      if (del) deleteCard(del.dataset.del);
+      if (del) { deleteCard(del.dataset.del); return; }
+      // A click on an empty spot in a column opens its add box, as + does.
+      const col = e.target.closest('.bcol');
+      if (col && !afterDrag && !e.target.closest('.bcard, .badd, .bcol-head, button')) openAdd(col.dataset.status);
     });
     boardEl.addEventListener('keydown', (e) => {
       const input = e.target.closest('.badd');
@@ -3048,6 +3056,7 @@
       document.querySelectorAll('.day-drop-line').forEach(n => n.remove());
       markColumn(null);
       document.querySelectorAll('#board .bdrop').forEach(n => n.remove());
+      if (dd.live) { afterDrag = true; setTimeout(() => { afterDrag = false; }, 0); }
       dd = null;
       if (boardDirty) { boardDirty = false; renderBoard(); }
     }
