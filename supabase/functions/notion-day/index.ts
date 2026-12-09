@@ -12,6 +12,11 @@
 // Bold (2026-12-08): names and items carry `rich`, a list of { t, b } pieces
 // (text, bold), when any part is bold; rename, add_item and rename_item take
 // it back, so Cmd+B in the calendar shows as bold in Notion.
+// Notes (2026-12-09): free notes live in a toggle block named "Notes" in the
+// card's page, so they never show on the card. Its lines are text blocks and
+// to-dos (a checklist inside notes stays off the card, too). `notes` reads
+// them; `set_notes` saves the whole list, editing blocks in place when the
+// order allows and rewriting the toggle's lines when it does not.
 // Tags (2026-12-08): `schema` lists the Tag options with their Notion colors,
 // and `tags` sets a card's tags. Only existing options are offered; new tags
 // are made in Notion.
@@ -128,8 +133,68 @@ async function items(token: string, pageId: string) {
   const list = res.results.filter((b: any) => b.type === "to_do" && !b.in_trash);
   return {
     items: list.map((b: any) => ({ id: b.id, text: plain(b.to_do.rich_text), rich: segs(b.to_do.rich_text), checked: !!b.to_do.checked })),
-    other: res.results.length - list.length,
+    other: res.results.filter((b: any) => b.type !== "to_do" && !isNotesBox(b)).length,
   };
+}
+
+// ----- Notes: the lines inside the card page's "Notes" toggle -----
+const isNotesBox = (b: any) => b.type === "toggle" && plain(b.toggle?.rich_text).trim().toLowerCase() === "notes";
+function noteLine(b: any) {
+  const t = b[b.type];
+  if (b.type === "to_do") return { id: b.id, kind: "todo", text: plain(t.rich_text), rich: segs(t.rich_text), checked: !!t.checked };
+  if (t && Array.isArray(t.rich_text)) return { id: b.id, kind: "text", type: b.type, text: plain(t.rich_text), rich: segs(t.rich_text) };
+  return { id: b.id, kind: "other", label: String(b.type).replace(/_/g, " ") };
+}
+const noteBlock = (l: any) => l.kind === "todo"
+  ? { object: "block", type: "to_do", to_do: { rich_text: richText(l.rich, l.text), checked: !!l.checked } }
+  : { object: "block", type: "paragraph", paragraph: { rich_text: richText(l.rich, l.text) } };
+const kidsOf = async (token: string, id: string) =>
+  (await notion(token, `blocks/${id}/children?page_size=100`, "GET")).results.filter((b: any) => !b.in_trash);
+
+// Save the notes as `want` ([{ k, id?, kind, text, rich, checked }], in order).
+// Returns [{ k, id }] so the page can match its lines to Notion blocks.
+async function setNotes(token: string, pageId: string, want: any[]) {
+  const top = await kidsOf(token, pageId);
+  let box = top.find(isNotesBox);
+  const fresh = want.filter((l) => l.kind !== "other");
+  if (!box) {
+    if (!fresh.length) return [];
+    const res = await notion(token, `blocks/${pageId}/children`, "PATCH", {
+      children: [{ object: "block", type: "toggle", toggle: { rich_text: text("Notes"), children: fresh.map(noteBlock) } }],
+    });
+    const made = await kidsOf(token, res.results[0].id);
+    return fresh.map((l, i) => ({ k: l.k, id: made[i]?.id }));
+  }
+  if (!want.length) { await notion(token, `blocks/${box.id}`, "DELETE"); return []; }
+  const kids = await kidsOf(token, box.id);
+  const byId = new Map(kids.map((k: any) => [k.id, k]));
+  // A line keeps its block while the kind (text or to-do) is unchanged.
+  const kept = want.map((l) => { const k = l.id && byId.get(l.id); return k && noteLine(k).kind === l.kind ? k : null; });
+  const keptIds = kept.filter(Boolean).map((k: any) => k.id);
+  const firstNew = kept.findIndex((k) => !k);
+  const inOrder = keptIds.join() === kids.filter((k: any) => keptIds.includes(k.id)).map((k: any) => k.id).join()
+    && (firstNew < 0 || kept.slice(firstNew).every((k) => !k));
+  if (inOrder) {
+    for (const k of kids) if (!keptIds.includes(k.id)) await notion(token, `blocks/${k.id}`, "DELETE");
+    for (let i = 0; i < want.length; i++) {
+      const l = want[i], k: any = kept[i];
+      if (!k || l.kind === "other") continue;
+      const cur: any = noteLine(k);
+      if (cur.text === l.text && JSON.stringify(cur.rich || null) === JSON.stringify(l.rich || null)
+          && (l.kind !== "todo" || cur.checked === !!l.checked)) continue;
+      const body: any = { rich_text: richText(l.rich, l.text) };
+      if (k.type === "to_do") body.checked = !!l.checked;
+      await notion(token, `blocks/${k.id}`, "PATCH", { [k.type]: body });
+    }
+    const tail = firstNew < 0 ? [] : want.slice(firstNew);
+    const added = tail.length ? (await notion(token, `blocks/${box.id}/children`, "PATCH", { children: tail.map(noteBlock) })).results : [];
+    return [...want.map((l, i) => kept[i] ? { k: l.k, id: (kept[i] as any).id } : null).filter(Boolean),
+            ...tail.map((l, i) => ({ k: l.k, id: added[i]?.id }))];
+  }
+  // Lines moved, were inserted in the middle or changed kind: rewrite them in order.
+  for (const k of kids) if (noteLine(k).kind !== "other") await notion(token, `blocks/${k.id}`, "DELETE");
+  const added = (await notion(token, `blocks/${box.id}/children`, "PATCH", { children: fresh.map(noteBlock) })).results;
+  return fresh.map((l, i) => ({ k: l.k, id: added[i]?.id }));
 }
 
 Deno.serve(async (req) => {
@@ -271,6 +336,19 @@ Deno.serve(async (req) => {
     if (action === "delete_item") {
       await notion(token, `blocks/${need(b.item, "item")}`, "DELETE");
       return json({ ok: true });
+    }
+
+    if (action === "notes") {
+      const box = (await kidsOf(token, need(b.id, "id"))).find(isNotesBox);
+      return json({ notes: box ? (await kidsOf(token, box.id)).map(noteLine) : [] });
+    }
+
+    if (action === "set_notes") {
+      const want = (Array.isArray(b.lines) ? b.lines : []).slice(0, 100).filter((l: any) => l && (
+        ((l.kind === "text" || l.kind === "todo") && typeof l.text === "string" && l.text.trim())
+        || (l.kind === "other" && typeof l.id === "string")));
+      want.forEach((l: any) => { if (l.id && !ID.test(l.id)) l.id = null; l.text = String(l.text || "").slice(0, 2000); });
+      return json({ ids: await setNotes(token, need(b.id, "id"), want) });
     }
 
     return json({ error: "unknown_action" }, 400);

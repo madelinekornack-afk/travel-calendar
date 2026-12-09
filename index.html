@@ -609,6 +609,16 @@
     .cp-item .del:hover { color: var(--ink); }
     .cp-newline .ck { cursor: default; opacity: .45; }
     .cp-keys { font-size: 11px; color: var(--muted); margin-top: 4px; }
+    /* Notes: free lines that never show on the card. */
+    .cp-notes-label { margin-top: 16px; }
+    .cp-notes { min-height: 30px; cursor: text; padding-bottom: 2px; }
+    .nl { display: flex; align-items: flex-start; gap: 8px; padding: 1px 0; }
+    .nl .ck { width: 16px; height: 16px; margin: 4px 0 0; font-size: 11px; line-height: 13px; }
+    .nline { flex: 1; min-width: 0; padding: 2px 0; font-size: 14px; line-height: 1.45; color: var(--ink); outline: none; white-space: pre-wrap; word-break: break-word; }
+    .nline b { font-weight: 700; }
+    .nline:empty::before { content: attr(data-placeholder); color: var(--muted); }
+    .nl.on .nline { text-decoration: line-through; color: var(--muted); }
+    .nl.other { font-size: 12px; font-style: italic; color: var(--muted); }
     .cp-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
     .cp-foot .btn-danger, .cp-foot .btn-primary { padding: 6px 12px; font-size: 13px; }
     /* A short message at the bottom of the screen, with Undo when it helps. */
@@ -2371,7 +2381,7 @@
     }
     const sameRich = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
     // Read a line's text and bold pieces back out of the page.
-    function readLine(el) {
+    function readLine(el, trim = true) {
       const parts = [];
       (function walk(node, bold) {
         node.childNodes.forEach(n => {
@@ -2385,7 +2395,7 @@
           }
         });
       })(el, false);
-      if (parts.length) {
+      if (trim && parts.length) {
         parts[0].t = parts[0].t.replace(/^\s+/, '');
         parts[parts.length - 1].t = parts[parts.length - 1].t.replace(/\s+$/, '');
       }
@@ -2824,6 +2834,7 @@
     function openCardPanel(id) {
       if (!boardCards.find(c => c.id === id)) return;
       panelCard = id;
+      loadNotes(id);
       document.getElementById('cardModal').classList.add('active');
       renderCardPanel();
       // With a mouse, the cursor waits on the next checklist line.
@@ -2836,6 +2847,7 @@
       if (!panelCard) return;
       const a = document.activeElement;
       if (a && panelEl.contains(a)) a.blur();   // saves an edit in progress
+      saveNotes();
       panelCard = null;
       document.getElementById('cardModal').classList.remove('active');
     }
@@ -2845,8 +2857,9 @@
       if (!c) { closeCardPanel(); showMessage('That card was deleted in Notion.', 'error'); return; }
       // Redraw without losing what is being typed.
       const a = document.activeElement;
-      const keep = a && panelEl.contains(a) && a.matches('.line')
-        ? { sel: a.id ? '#' + a.id : `[data-item="${a.closest('[data-item]')?.dataset.item}"] .line`,
+      const keep = a && panelEl.contains(a) && a.matches('.line, .nline')
+        ? { sel: a.id ? '#' + a.id : a.matches('.nline') ? `.nline[data-k="${a.dataset.k}"]`
+              : `[data-item="${a.closest('[data-item]')?.dataset.item}"] .line`,
             html: a.innerHTML, ...selOffsets(a) } : null;
       const it = boardItems[c.id];
       quietRender = true;
@@ -2865,7 +2878,9 @@
             </div>`).join('') : '<div class="hint">Loading the checklist…</div>'}</div>
           <div class="cp-item cp-newline"><span class="ck"></span><div class="cp-new line" id="cpNew" contenteditable="true" role="textbox" data-placeholder="Add an item" enterkeyhint="next" aria-label="New checklist item"></div></div>
           <div class="cp-keys">${isMobile ? 'Return adds the item and starts the next one.' : 'Enter or Shift+Enter starts the next item. Backspace on an empty item removes it. \u2318B makes words bold.'}</div>
-          ${it && it.other ? '<div class="hint">This card also has notes. Open it in Notion to see them.</div>' : ''}`}
+          ${it && it.other ? '<div class="hint">This card has more in Notion. Open it there to see it.</div>' : ''}
+          <div class="cp-label cp-notes-label">Notes</div>
+          <div class="cp-notes" id="cpNotes">${notesHtml()}</div>`}
         <div class="cp-foot">
           <button type="button" class="btn-danger" data-act="delete-card">Delete card</button>
           <button type="button" class="btn-primary" data-act="close">Close</button>
@@ -2907,12 +2922,12 @@
     });
     // Pasted text comes in plain, with line breaks as spaces.
     panelEl.addEventListener('paste', (e) => {
-      if (!e.target.closest || !e.target.closest('.line')) return;
+      if (!e.target.closest || !e.target.closest('.line, .nline')) return;
       e.preventDefault();
       const text = (e.clipboardData.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' ');
       document.execCommand('insertText', false, text);
     });
-    panelEl.addEventListener('drop', (e) => { if (e.target.closest && e.target.closest('.line')) e.preventDefault(); });
+    panelEl.addEventListener('drop', (e) => { if (e.target.closest && e.target.closest('.line, .nline')) e.preventDefault(); });
 
     panelEl.addEventListener('click', (e) => {
       const id = panelCard;
@@ -2928,6 +2943,19 @@
       else if (act === 'del') deleteItem(id, itemId);
       else if (act === 'delete-card') deleteCard(id);
       else if (act === 'close') closeCardPanel();
+    });
+    panelEl.addEventListener('click', (e) => {
+      const nc = e.target.closest('[data-ncheck]');
+      if (nc) {
+        const l = notes.lines.find(x => x.k === nc.closest('[data-k]').dataset.k);
+        if (l) { l.checked = !l.checked; noteChanged(); rerenderNotes(); }
+        return;
+      }
+      // A click below the notes puts the cursor at the end of the last line.
+      if (e.target.id === 'cpNotes') {
+        const last = [...notes.lines].reverse().find(x => x.kind !== 'other');
+        if (last) focusNote(last.k);
+      }
     });
     // The title, the items and the new-item line work like lines of a note:
     // Enter or Shift+Enter goes to a new checklist line, Backspace on an
@@ -2982,6 +3010,185 @@
       } else if (t.dataset.act === 'text') {
         const itemId = t.closest('[data-item]').dataset.item;
         setTimeout(() => v.text ? renameItem(id, itemId, v) : deleteItem(id, itemId), 0);
+      }
+    });
+
+    // ----- Notes: free lines under the checklist that never show on the card.
+    // They live in a "Notes" toggle in the card's Notion page, so the Notion
+    // app has them too. A line is text or a to-do: typing [] (or [ ]) and a
+    // space at its start makes a to-do, as in Notion; a checklist in the
+    // notes stays off the card. They save a moment after typing stops, and
+    // when the card closes.
+    let notes = { cardId: null, state: 'idle', lines: [], dirty: false, saving: false, timer: null };
+    let noteSeq = 0;
+    const noteKey = () => 'n' + (++noteSeq);
+    const blankNote = (kind = 'text') => ({ k: noteKey(), id: null, kind, text: '', rich: null, checked: false });
+
+    async function loadNotes(id) {
+      if (notes.cardId === id && (notes.dirty || notes.saving)) return;   // keep what is still being saved
+      clearTimeout(notes.timer);
+      notes = { cardId: id, state: 'loading', lines: [blankNote()], dirty: false, saving: false, timer: null };
+      try {
+        const res = await callNotion({ action: 'notes', id });
+        if (notes.cardId !== id || notes.dirty) return;
+        if (!Array.isArray(res.notes)) throw new Error(res.error || 'no notes');
+        notes.lines = res.notes.map(l => ({ ...l, k: noteKey() }));
+        if (!notes.lines.some(l => l.kind !== 'other')) notes.lines.push(blankNote());
+        notes.state = 'ok';
+      } catch (e) {
+        console.error('Notes:', e);
+        if (notes.cardId === id) notes.state = 'error';
+      }
+      renderCardPanel();
+    }
+    // Redraw only the notes: a whole-panel redraw would put back the typed
+    // text of the line being changed.
+    function rerenderNotes() {
+      const box = panelEl.querySelector('#cpNotes');
+      if (box) box.innerHTML = notesHtml();
+    }
+
+    function notesHtml() {
+      if (notes.state === 'loading') return '<div class="hint">Loading notes…</div>';
+      if (notes.state === 'error') return '<div class="hint">Could not load the notes. Close the card and open it again.</div>';
+      const only = notes.lines.length === 1 && !notes.lines[0].text;
+      return notes.lines.map(l => l.kind === 'other'
+        ? `<div class="nl other" data-k="${l.k}">${escapeHtml(l.label)}, in Notion</div>`
+        : `<div class="nl ${l.kind}${l.checked ? ' on' : ''}" data-k="${l.k}">${l.kind === 'todo'
+            ? `<button type="button" class="ck ${l.checked ? 'on' : ''}" data-ncheck aria-label="${l.checked ? 'Uncheck' : 'Check'}"></button>` : ''}<div class="nline" contenteditable="true" role="textbox" aria-label="Note" data-k="${l.k}"${only ? ' data-placeholder="Notes stay off the card. Type [] for a checkbox."' : ''}>${richHtml(l.rich, l.text)}</div></div>`).join('');
+    }
+
+    function focusNote(k, at) {
+      const el = panelEl.querySelector(`.nline[data-k="${k}"]`);
+      if (!el) return;
+      el.focus();
+      setSel(el, at == null ? el.textContent.length : Math.min(at, el.textContent.length));
+    }
+    function syncNote(el) {
+      const l = notes.lines.find(x => x.k === el.dataset.k);
+      if (l) { const v = readLine(el); l.text = v.text; l.rich = v.rich; }
+      return l;
+    }
+    function noteChanged() {
+      notes.dirty = true;
+      clearTimeout(notes.timer);
+      notes.timer = setTimeout(saveNotes, 1500);
+    }
+
+    async function saveNotes() {
+      clearTimeout(notes.timer);
+      if (!notes.dirty || !notes.cardId || notes.state !== 'ok') return;
+      if (notes.saving) { notes.timer = setTimeout(saveNotes, 800); return; }
+      if (!notionReady()) return;
+      const id = notes.cardId;
+      const lines = notes.lines.filter(l => l.kind === 'other' || l.text.trim())
+        .map(({ k, id, kind, text, rich, checked }) => ({ k, id, kind, text, rich, checked }));
+      notes.saving = true;
+      notes.dirty = false;
+      try {
+        const res = await callNotion({ action: 'set_notes', id, lines });
+        if (!Array.isArray(res.ids)) throw new Error(res.error || 'not saved');
+        if (notes.cardId === id) {
+          const byK = new Map(res.ids.map(x => [x.k, x.id]));
+          notes.lines.forEach(l => { if (byK.has(l.k)) l.id = byK.get(l.k); });
+        }
+      } catch (e) {
+        console.error('Notes:', e);
+        if (notes.cardId === id) notes.dirty = true;   // tried again on the next change or close
+        showMessage(`Could not save the notes in Notion: ${e.message}`, 'error');
+      } finally {
+        notes.saving = false;
+      }
+    }
+    window.addEventListener('pagehide', saveNotes);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveNotes(); });
+
+    // Split pieces of bold text at a character offset.
+    function splitPieces(pieces, at) {
+      const left = [], right = [];
+      let n = 0;
+      for (const p of pieces) {
+        if (n + p.t.length <= at) left.push(p);
+        else if (n >= at) right.push(p);
+        else { left.push({ t: p.t.slice(0, at - n), b: p.b }); right.push({ t: p.t.slice(at - n), b: p.b }); }
+        n += p.t.length;
+      }
+      return [left, right];
+    }
+    // Pieces -> a line's text and bold, trimming outer spaces.
+    function fromPieces(pieces) {
+      const ps = pieces.map(p => ({ ...p }));
+      if (ps.length) { ps[0].t = ps[0].t.replace(/^\s+/, ''); ps[ps.length - 1].t = ps[ps.length - 1].t.replace(/\s+$/, ''); }
+      const clean = ps.filter(p => p.t);
+      return { text: clean.map(p => p.t).join(''), rich: clean.some(p => p.b) ? clean : null };
+    }
+
+    panelEl.addEventListener('input', (e) => {
+      const n = e.target.closest && e.target.closest('.nline');
+      if (!n) return;
+      if (!n.textContent) n.innerHTML = '';
+      const l = syncNote(n);
+      if (!l) return;
+      // "[] " or "[ ] " at the start makes the line a to-do ("[x] " a ticked one).
+      const m = l.kind === 'text' && n.textContent.match(/^\[([ \u00a0xX]?)\][ \u00a0]/);
+      if (m) {
+        const caret = Math.max(0, selOffsets(n).start - m[0].length);
+        l.kind = 'todo';
+        l.checked = /x/i.test(m[1]);
+        l.text = n.textContent.slice(m[0].length).trim();
+        l.rich = null;
+        rerenderNotes();
+        focusNote(l.k, caret);
+      }
+      noteChanged();
+    });
+
+    panelEl.addEventListener('keydown', (e) => {
+      const t = e.target.closest && e.target.closest('.nline');
+      if (!t || e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && /^[biu]$/i.test(e.key)) {
+        e.preventDefault();
+        if (e.key.toLowerCase() === 'b') { document.execCommand('bold'); syncNote(t); noteChanged(); }
+        return;
+      }
+      const i = notes.lines.findIndex(x => x.k === t.dataset.k), l = notes.lines[i];
+      if (!l) return;
+      const sel = selOffsets(t);
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        syncNote(t);
+        // Enter on an empty to-do ends the list, as in Notion.
+        if (l.kind === 'todo' && !l.text) { l.kind = 'text'; noteChanged(); rerenderNotes(); focusNote(l.k, 0); return; }
+        // Split at the cursor: the rest of the line moves to a new line below.
+        const [left, right] = splitPieces(readLine(t, false).rich || [{ t: t.textContent, b: false }], sel.start);
+        Object.assign(l, fromPieces(left));
+        const next = { ...blankNote(l.kind), ...fromPieces(right.length ? splitPieces(right, sel.end - sel.start)[1] : []) };
+        notes.lines.splice(i + 1, 0, next);
+        noteChanged();
+        rerenderNotes();
+        focusNote(next.k, 0);
+      } else if (e.key === 'Backspace' && sel.start === 0 && sel.end === 0) {
+        // At the start of a to-do: it becomes text. Of text: it joins the line above.
+        if (l.kind === 'todo') { e.preventDefault(); syncNote(t); l.kind = 'text'; noteChanged(); rerenderNotes(); focusNote(l.k, 0); return; }
+        const prev = notes.lines.slice(0, i).reverse().find(x => x.kind !== 'other');
+        if (!prev) return;
+        e.preventDefault();
+        syncNote(t);
+        const at = prev.text.length;
+        const pieces = x => x.rich || (x.text ? [{ t: x.text, b: false }] : []);
+        const joined = [...pieces(prev), ...pieces(l)];
+        prev.text += l.text;
+        prev.rich = joined.some(p => p.b) ? joined : null;
+        notes.lines.splice(i, 1);
+        noteChanged();
+        rerenderNotes();
+        focusNote(prev.k, at);
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        const lines = [...panelEl.querySelectorAll('.nline')], at = lines.indexOf(t);
+        const wraps = t.clientHeight > (parseFloat(getComputedStyle(t).lineHeight) || 20) * 1.6;
+        if (wraps && ((e.key === 'ArrowUp' && sel.start > 0) || (e.key === 'ArrowDown' && sel.end < t.textContent.length))) return;
+        const to = lines[at + (e.key === 'ArrowUp' ? -1 : 1)];
+        if (to) { e.preventDefault(); focusNote(to.dataset.k); }
       }
     });
 
