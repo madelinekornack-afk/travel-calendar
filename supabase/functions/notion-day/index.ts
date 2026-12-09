@@ -9,6 +9,9 @@
 // restore it) and a checklist inside each card. Checklist items are Notion
 // to-do blocks in the card's page, so the Notion app shows the same list
 // when the card is opened.
+// Bold (2026-12-08): names and items carry `rich`, a list of { t, b } pieces
+// (text, bold), when any part is bold; rename, add_item and rename_item take
+// it back, so Cmd+B in the calendar shows as bold in Notion.
 // Tags (2026-12-08): `schema` lists the Tag options with their Notion colors,
 // and `tags` sets a card's tags. Only existing options are offered; new tags
 // are made in Notion.
@@ -65,6 +68,24 @@ async function notion(token: string, path: string, method: string, body?: unknow
 
 const plain = (rt: any[] = []) => rt.map((t: any) => t.plain_text).join("");
 const text = (s: string) => [{ type: "text", text: { content: s.slice(0, 2000) } }];
+// Notion rich text -> [{ t, b }] pieces, or undefined when nothing is bold.
+function segs(rt: any[] = []) {
+  const out: { t: string; b: boolean }[] = [];
+  for (const x of rt) {
+    const b = !!x.annotations?.bold, t = x.plain_text || "";
+    const last = out[out.length - 1];
+    if (last && last.b === b) last.t += t; else out.push({ t, b });
+  }
+  return out.some((p) => p.b) ? out : undefined;
+}
+// [{ t, b }] pieces -> Notion rich text; plain text when no pieces are sent.
+function richText(rich: unknown, fallback: string) {
+  const parts = Array.isArray(rich)
+    ? rich.filter((p: any) => p && typeof p.t === "string" && p.t).slice(0, 100)
+      .map((p: any) => ({ type: "text", text: { content: p.t.slice(0, 2000) }, annotations: { bold: !!p.b } }))
+    : [];
+  return parts.length ? parts : text(fallback);
+}
 const need = (v: unknown, what: string) => {
   if (typeof v !== "string" || !ID.test(v)) throw new NotionError(`bad ${what}`, 400, "bad_request");
   return v;
@@ -74,6 +95,7 @@ function card(p: any) {
   return {
     id: p.id,
     title: plain(p.properties.Name?.title),
+    rich: segs(p.properties.Name?.title),
     status: p.properties.Status?.status?.name,
     date: p.properties.date?.date?.start || null,
     tags: (p.properties.Tag?.multi_select || []).map((o: any) => o.name),
@@ -105,7 +127,7 @@ async function items(token: string, pageId: string) {
   const res = await notion(token, `blocks/${pageId}/children?page_size=100`, "GET");
   const list = res.results.filter((b: any) => b.type === "to_do" && !b.in_trash);
   return {
-    items: list.map((b: any) => ({ id: b.id, text: plain(b.to_do.rich_text), checked: !!b.to_do.checked })),
+    items: list.map((b: any) => ({ id: b.id, text: plain(b.to_do.rich_text), rich: segs(b.to_do.rich_text), checked: !!b.to_do.checked })),
     other: res.results.length - list.length,
   };
 }
@@ -194,7 +216,7 @@ Deno.serve(async (req) => {
     if (action === "rename") {
       const title = String(b.title || "").trim();
       if (!title) return json({ error: "bad_request" }, 400);
-      const p = await notion(token, `pages/${need(b.id, "id")}`, "PATCH", { properties: { Name: { title: text(title) } } });
+      const p = await notion(token, `pages/${need(b.id, "id")}`, "PATCH", { properties: { Name: { title: richText(b.rich, title) } } });
       return json({ card: card(p) });
     }
 
@@ -228,10 +250,10 @@ Deno.serve(async (req) => {
       const t = String(b.text || "").trim();
       if (!t) return json({ error: "bad_request" }, 400);
       const res = await notion(token, `blocks/${need(b.id, "id")}/children`, "PATCH", {
-        children: [{ object: "block", type: "to_do", to_do: { rich_text: text(t), checked: false } }],
+        children: [{ object: "block", type: "to_do", to_do: { rich_text: richText(b.rich, t), checked: false } }],
       });
       const blk = res.results[res.results.length - 1];
-      return json({ item: { id: blk.id, text: plain(blk.to_do.rich_text), checked: false } });
+      return json({ item: { id: blk.id, text: plain(blk.to_do.rich_text), rich: segs(blk.to_do.rich_text), checked: false } });
     }
 
     if (action === "check_item") {
@@ -242,7 +264,7 @@ Deno.serve(async (req) => {
     if (action === "rename_item") {
       const t = String(b.text || "").trim();
       if (!t) return json({ error: "bad_request" }, 400);
-      await notion(token, `blocks/${need(b.item, "item")}`, "PATCH", { to_do: { rich_text: text(t) } });
+      await notion(token, `blocks/${need(b.item, "item")}`, "PATCH", { to_do: { rich_text: richText(b.rich, t) } });
       return json({ ok: true });
     }
 
