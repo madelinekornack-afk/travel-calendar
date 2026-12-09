@@ -552,8 +552,15 @@
     textarea.line { display: block; resize: none; overflow: hidden; }
     .cp-title { width: 100%; border: none; border-bottom: 1px solid transparent; background: none; font-family: var(--serif); font-size: 21px; font-weight: 500; line-height: 1.25; color: var(--ink); padding: 2px 0; outline: none; }
     .cp-title:focus { border-bottom-color: var(--line); }
-    .cp-meta { font-size: 12px; color: var(--muted); margin: 4px 0 12px; }
-    .cp-meta a { color: var(--ink-soft); }
+    /* Date: one click for today or tomorrow, a calendar for anything later. */
+    .cp-when { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0 12px; }
+    .cp-when button, .cp-pick { border: 1px solid var(--line); background: #fff; color: var(--ink-soft); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+    .cp-when button:hover, .cp-pick:hover { border-color: var(--muted); color: var(--ink); }
+    .cp-when .on { border-color: var(--ink); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+    .cp-pick { position: relative; overflow: hidden; }
+    .cp-pick input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+    .cp-when a { margin-left: auto; font-size: 12px; color: var(--ink-soft); }
+    .cp-k { font-size: 11px; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; margin-right: 3px; }
     .cp-status { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 14px; }
     .cp-status button { border: 1px solid var(--line); background: #fff; color: var(--ink-soft); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
     .cp-status button.on { border-color: var(--ink); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
@@ -2422,14 +2429,51 @@
       });
     }
 
+    // Cards keep Notion's order: by date, undated last. Same-date order stays.
+    const dayOf = c => (c.date || '').slice(0, 10);
+    const sortByDate = () => boardCards.sort((a, b) => (dayOf(a) || '~').localeCompare(dayOf(b) || '~'));
+
+    // A new card is dated today (her default); she changes it in the panel.
     async function createCard(status, title) {
       if (!notionReady()) return;
-      const temp = { id: 'tmp-' + Date.now(), title, status, date: null, tags: [] };
-      boardCards.push(temp);   // no date, so it sits at the end of its column, as in Notion
+      const today = toLocalDateStr(new Date());
+      const temp = { id: 'tmp-' + Date.now(), title, status, date: today, tags: [] };
+      boardCards.push(temp);
+      sortByDate();
       renderBoard();
       const r = await boardWrite({ action: 'create', status, title }, 'add it',
         () => { boardCards = boardCards.filter(x => x !== temp); renderBoard(); });
-      if (r && r.card) { Object.assign(temp, r.card); redrawCards(); }
+      if (!r || !r.card) return;
+      Object.assign(temp, r.card, { date: today });
+      redrawCards();
+      await boardWrite({ action: 'schedule', id: temp.id, day: today }, 'date it');
+    }
+
+    // The date row in the card panel: Today, Tomorrow, or any day from a calendar.
+    function dateRow(c) {
+      const today = toLocalDateStr(new Date()), tomorrow = shiftDate(today, 1), d = dayOf(c);
+      const other = d && d !== today && d !== tomorrow;
+      const label = other ? new Date(d + 'T12:00').toLocaleDateString('en-US',
+        { weekday: 'short', month: 'short', day: 'numeric', ...(d.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}) }) : 'Pick a date';
+      // Her rule: an open card never gets a past date. Done cards may keep one.
+      const min = c.status === 'Done' ? '' : `min="${today}"`;
+      return `<div class="cp-when">
+          <span class="cp-k">Date</span>
+          <button type="button" data-day="${today}" class="${d === today ? 'on' : ''}">Today</button>
+          <button type="button" data-day="${tomorrow}" class="${d === tomorrow ? 'on' : ''}">Tomorrow</button>
+          <label class="cp-pick ${other ? 'on' : ''}">${label}<input type="date" id="cpDate" value="${d}" ${min} aria-label="Pick a date"></label>
+          <a href="${escapeHtml(c.url || '#')}" target="_blank" rel="noopener">Open in Notion</a>
+        </div>`;
+    }
+
+    async function setCardDate(id, day) {
+      const c = boardCards.find(x => x.id === id);
+      if (!c || isTmp(id) || !/^\d{4}-\d{2}-\d{2}$/.test(day || '') || dayOf(c) === day || !notionReady()) return;
+      const old = c.date;
+      c.date = day;
+      sortByDate();
+      redrawCards();
+      await boardWrite({ action: 'schedule', id, day }, 'change the date', () => { c.date = old; sortByDate(); redrawCards(); });
     }
 
     async function renameCard(id, title) {
@@ -2704,7 +2748,7 @@
       quietRender = true;
       panelEl.innerHTML = `
         <textarea class="cp-title line" id="cpTitle" rows="1" maxlength="300" aria-label="Card name">${escapeHtml(c.title)}</textarea>
-        <div class="cp-meta">${c.date ? fmtCardDate(c.date) + ' · ' : ''}<a href="${escapeHtml(c.url || '#')}" target="_blank" rel="noopener">Open in Notion</a></div>
+        ${dateRow(c)}
         <div class="cp-status">${BOARD_COLUMNS.map(s =>
           `<button type="button" data-status="${s}" class="${c.status === s ? 'on' : ''}">${s}</button>`).join('')}</div>
         ${tagOptions.length ? `<div class="cp-tags" aria-label="Tags">${tagOptions.map(o =>
@@ -2737,6 +2781,9 @@
       el.style.height = 'auto';
       el.style.height = el.scrollHeight + 'px';
     }
+    panelEl.addEventListener('change', (e) => {
+      if (e.target.id === 'cpDate' && e.target.value) setCardDate(panelCard, e.target.value);
+    });
     panelEl.addEventListener('input', (e) => {
       const t = e.target;
       if (!t.matches('textarea.line')) return;
@@ -2754,6 +2801,9 @@
       if (st) { moveCard(id, st.dataset.status); return; }
       const tg = e.target.closest('[data-tag]');
       if (tg) { toggleTag(id, tg.dataset.tag); return; }
+      const dy = e.target.closest('[data-day]');
+      if (dy) { setCardDate(id, dy.dataset.day); return; }
+      if (e.target.id === 'cpDate') { try { e.target.showPicker(); } catch {} return; }
       const act = e.target.closest('[data-act]')?.dataset.act;
       const itemId = e.target.closest('[data-item]')?.dataset.item;
       if (act === 'check') toggleItem(id, itemId);
