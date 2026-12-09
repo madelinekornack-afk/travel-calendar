@@ -2498,6 +2498,21 @@
                idx: at >= 0 ? at : cards.length };
     }
 
+    // The date a line needs in Notion: that of the card just above it, or of
+    // the card just below when the line is at the top. Lines are skipped. A
+    // neighbor with no date means no change (undated cards sort last in
+    // Notion). Her rule: an open card never gets a past date.
+    function lineDate(id, status) {
+      const list = placeLines(boardCards.filter(c => c.status === status), status);
+      const at = list.findIndex(c => c.id === id);
+      if (at < 0) return null;
+      const near = list.slice(0, at).reverse().find(c => !isDivider(c)) || list.slice(at + 1).find(c => !isDivider(c));
+      let day = near && near.date ? near.date.slice(0, 10) : null;
+      const today = toLocalDateStr(new Date());
+      if (day && status !== 'Done' && day < today) day = today;
+      return day;
+    }
+
     async function placeLine(id, slot) {
       const c = boardCards.find(x => x.id === id);
       if (!c || isTmp(id)) { renderBoard(); return; }
@@ -2507,6 +2522,14 @@
       lineWriteAt = Date.now();
       if (c.status !== slot.status) moveCard(id, slot.status);   // a line can change column too
       else redrawCards();
+      // Notion sorts the board by date, so the line takes a date that puts it
+      // near the same spot there.
+      const day = lineDate(id, slot.status);
+      if (day && day !== (c.date || '').slice(0, 10) && notionState === 'ok') {
+        const oldDate = c.date;
+        c.date = day;
+        boardWrite({ action: 'schedule', id, day }, "set the line's date", () => { c.date = oldDate; redrawCards(); });
+      }
       const saved = await writeBlock(db => db.from('board_dividers').upsert(row).select(), 'save where the line goes');
       lineWriteAt = Date.now();
       if (!saved) { if (old) linePos[id] = old; else delete linePos[id]; redrawCards(); }
