@@ -526,9 +526,26 @@
     .bcard .bt { padding-right: 14px; word-break: break-word; }
     .bcard .bmeta { font-size: 11px; color: var(--muted); margin-top: 3px; display: flex; gap: 8px; }
     /* A card's date opens a calendar to change it. */
-    .bdate { position: relative; cursor: pointer; border-radius: 3px; }
+    .bdate { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
     .bdate:hover { color: var(--ink); text-decoration: underline dotted; }
-    .bdate input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+    /* The page's own small calendar, for a card's date. */
+    .datepop { position: fixed; z-index: 1500; width: 244px; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(46,42,38,.18); font-size: 13px; }
+    .datepop[hidden] { display: none; }
+    .dp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .dp-head strong { font-family: var(--serif); font-size: 15px; font-weight: 500; }
+    .dp-head button { width: 28px; height: 28px; border: none; border-radius: 6px; background: none; color: var(--ink-soft); font-size: 18px; cursor: pointer; }
+    .dp-head button:hover { background: var(--paper-dim); }
+    .dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+    .dp-grid .wd { padding: 2px 0 4px; font-size: 10px; font-weight: 600; color: var(--muted); }
+    .dp-grid button { height: 30px; border: none; border-radius: 6px; background: none; color: var(--ink); font-size: 13px; cursor: pointer; }
+    .dp-grid button:hover { background: var(--paper-dim); }
+    .dp-grid button.out { color: var(--muted); }
+    .dp-grid button.today { box-shadow: inset 0 0 0 1px var(--muted); }
+    .dp-grid button.sel { background: var(--ink); color: var(--paper); }
+    .dp-grid button:disabled { color: #D8D1C5; background: none; cursor: default; }
+    .dp-foot { display: flex; gap: 6px; margin-top: 8px; }
+    .dp-foot button { flex: 1; padding: 4px 0; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink-soft); font-size: 12px; cursor: pointer; }
+    .dp-foot button:hover { border-color: var(--muted); color: var(--ink); }
     .bcard .bmeta:empty { display: none; }
     .bcard .bmeta .at { color: var(--accent); }
     .bcard .bx { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border: none; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; opacity: 0; }
@@ -564,7 +581,6 @@
     .cp-when button:hover, .cp-pick:hover { border-color: var(--muted); color: var(--ink); }
     .cp-when .on { border-color: var(--ink); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
     .cp-pick { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; }
-    .cp-pick input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
     .cp-when a { margin-left: auto; font-size: 12px; color: var(--ink-soft); }
     .cp-k { font-size: 11px; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; margin-right: 3px; }
     .cp-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 14px; }
@@ -901,6 +917,8 @@
   <div id="cardModal" class="modal">
     <div class="modal-content card-panel" id="cardPanel"></div>
   </div>
+
+  <div class="datepop" id="datePop" hidden></div>
 
   <div class="toast" id="toast" hidden><span id="toastText"></span><button id="toastUndo" type="button">Undo</button></div>
 
@@ -2302,8 +2320,6 @@
     function renderBoard() {
       if (!boardMode) return;
       if (dd) { boardDirty = true; return; }
-      // Redrawing would close a card's open calendar: wait until it closes.
-      if (document.activeElement && document.activeElement.matches('.bdate input')) { boardDirty = true; return; }
       const board = document.getElementById('board');
       // Keep what is being typed and where each column is scrolled.
       const a = document.activeElement;
@@ -2377,7 +2393,7 @@
       return `
         <div class="bcard ${boardColor(c)}${tmp ? ' tmp' : ''}" ${attrs}>
           <div class="bt">${richHtml(c.rich, c.title || 'Untitled')}</div>
-          <div class="bmeta">${date && !tmp ? `<label class="bdate" title="Change the date">${date}<input type="date" data-of="${c.id}" value="${dayOf(c)}" ${c.status === 'Done' ? '' : `min="${toLocalDateStr(new Date())}"`} aria-label="Change the date"></label>` : date ? `<span>${date}</span>` : ''}${at}</div>
+          <div class="bmeta">${date && !tmp ? `<button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${date}</button>` : date ? `<span>${date}</span>` : ''}${at}</div>
           ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${richHtml(i.rich, i.text)}</span></li>`).join('')}</ul>` : ''}
           ${tmp ? '' : `<button class="bx" data-del="${c.id}" title="Delete card">×</button>`}
         </div>`;
@@ -2490,13 +2506,11 @@
       const label = other ? new Date(d + 'T12:00').toLocaleDateString('en-US',
         { weekday: 'short', month: 'short', day: 'numeric', ...(d.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}) }) : '';
       const icon = '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 6.5h12M5.5 1.8v2.6M10.5 1.8v2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
-      // Her rule: an open card never gets a past date. Done cards may keep one.
-      const min = c.status === 'Done' ? '' : `min="${today}"`;
       return `<div class="cp-when">
           <span class="cp-k">Date</span>
           <button type="button" data-day="${today}" class="${d === today ? 'on' : ''}">Today</button>
           <button type="button" data-day="${tomorrow}" class="${d === tomorrow ? 'on' : ''}">Tomorrow</button>
-          <label class="cp-pick ${other ? 'on' : ''}" title="Pick a date">${icon}${label}<input type="date" id="cpDate" value="${d}" ${min} aria-label="Pick a date"></label>
+          <button type="button" class="cp-pick ${other ? 'on' : ''}" data-date-of="${c.id}" title="Pick a date" aria-label="Pick a date">${icon}${label}</button>
           <a href="${escapeHtml(c.url || '#')}" target="_blank" rel="noopener">Open in Notion</a>
         </div>`;
     }
@@ -2834,9 +2848,6 @@
       s.removeAllRanges();
       s.addRange(r);
     }
-    panelEl.addEventListener('change', (e) => {
-      if (e.target.id === 'cpDate' && e.target.value) setCardDate(panelCard, e.target.value);
-    });
     // A line is one paragraph. An emptied line is cleared so its hint shows.
     panelEl.addEventListener('input', (e) => {
       const t = e.target.closest && e.target.closest('.line');
@@ -2857,7 +2868,8 @@
       if (tg) { toggleTag(id, tg.dataset.tag); return; }
       const dy = e.target.closest('[data-day]');
       if (dy) { setCardDate(id, dy.dataset.day); return; }
-      if (e.target.id === 'cpDate') { try { e.target.showPicker(); } catch {} return; }
+      const pd = e.target.closest('[data-date-of]');
+      if (pd) { toggleDatePop(pd); return; }
       const act = e.target.closest('[data-act]')?.dataset.act;
       const itemId = e.target.closest('[data-item]')?.dataset.item;
       if (act === 'check') toggleItem(id, itemId);
@@ -2933,15 +2945,66 @@
       const input = boardEl.querySelector('.badd');
       if (input) { input.focus(); input.scrollIntoView({ block: 'nearest' }); }
     }
-    // Click a card's date: its calendar opens, and a new day saves at once.
-    boardEl.addEventListener('change', (e) => {
-      if (e.target.matches('.bdate input') && e.target.value) { e.target.blur(); setCardDate(e.target.dataset.of, e.target.value); }
+    // ----- A small calendar for a card's date: click the date on a card, or
+    // the calendar icon in the card panel. The page draws it itself: picks
+    // in the browser's own date popup did not save from the board (2026-12-08).
+    const datePop = document.getElementById('datePop');
+    let dp = null;   // { anchor, cardId, month: 'YYYY-MM' }
+    function toggleDatePop(anchor) {
+      if (dp && dp.anchor === anchor) { closeDatePop(); return; }
+      const c = boardCards.find(x => x.id === anchor.dataset.dateOf);
+      if (!c) return;
+      dp = { anchor, cardId: c.id, month: (dayOf(c) || toLocalDateStr(new Date())).slice(0, 7) };
+      renderDatePop();
+      datePop.hidden = false;
+      const r = anchor.getBoundingClientRect(), w = datePop.offsetWidth, h = datePop.offsetHeight;
+      datePop.style.left = Math.min(Math.max(8, r.left), innerWidth - w - 8) + 'px';
+      datePop.style.top = (r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
+    }
+    function closeDatePop() { dp = null; datePop.hidden = true; }
+    function renderDatePop() {
+      const c = boardCards.find(x => x.id === dp.cardId);
+      if (!c) { closeDatePop(); return; }
+      const today = toLocalDateStr(new Date()), value = dayOf(c);
+      // Her rule: an open card never gets a past date. Done cards may keep one.
+      const min = c.status === 'Done' ? '' : today;
+      const [y, m] = dp.month.split('-').map(Number);
+      const first = new Date(y, m - 1, 1);
+      let cells = ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(w => `<span class="wd">${w}</span>`).join('');
+      for (let i = 0; i < 42; i++) {          // six weeks, starting on a Sunday
+        const day = new Date(y, m - 1, 1 - first.getDay() + i), ds = toLocalDateStr(day);
+        const cls = [day.getMonth() !== m - 1 ? 'out' : '', ds === today ? 'today' : '', ds === value ? 'sel' : ''].join(' ');
+        cells += `<button type="button" class="${cls}" data-pick="${ds}" ${min && ds < min ? 'disabled' : ''}>${day.getDate()}</button>`;
+      }
+      datePop.innerHTML = `
+        <div class="dp-head"><button type="button" data-month="-1" aria-label="Previous month">‹</button>
+          <strong>${first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</strong>
+          <button type="button" data-month="1" aria-label="Next month">›</button></div>
+        <div class="dp-grid">${cells}</div>
+        <div class="dp-foot"><button type="button" data-pick="${today}">Today</button><button type="button" data-pick="${shiftDate(today, 1)}">Tomorrow</button></div>`;
+    }
+    datePop.addEventListener('click', (e) => {
+      const mv = e.target.closest('[data-month]');
+      if (mv) {
+        const [y, m] = dp.month.split('-').map(Number);
+        dp.month = toLocalDateStr(new Date(y, m - 1 + Number(mv.dataset.month), 1)).slice(0, 7);
+        renderDatePop();
+        return;
+      }
+      const pk = e.target.closest('[data-pick]');
+      if (pk && !pk.disabled) { const id = dp.cardId; closeDatePop(); setCardDate(id, pk.dataset.pick); }
     });
-    boardEl.addEventListener('focusout', (e) => {
-      if (e.target.matches('.bdate input') && boardDirty && !dd) setTimeout(() => { boardDirty = false; renderBoard(); }, 0);
-    });
+    // A click anywhere else, or Esc, closes it.
+    document.addEventListener('pointerdown', (e) => {
+      if (dp && !datePop.contains(e.target) && !e.target.closest('[data-date-of]')) closeDatePop();
+    }, true);
+    window.addEventListener('keydown', (e) => {
+      if (dp && e.key === 'Escape') { e.stopImmediatePropagation(); closeDatePop(); }
+    }, true);
+
     boardEl.addEventListener('click', (e) => {
-      if (e.target.matches('.bdate input')) { try { e.target.showPicker(); } catch {} return; }
+      const dt = e.target.closest('[data-date-of]');
+      if (dt) { toggleDatePop(dt); return; }
       const add = e.target.closest('[data-add]');
       if (add) { openAdd(add.dataset.add); return; }
       const ck = e.target.closest('[data-check]');
