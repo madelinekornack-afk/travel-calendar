@@ -546,7 +546,9 @@
     .badd { width: 100%; border: 1px solid var(--muted); border-radius: 8px; padding: 7px 9px; font-size: 13px; font-family: inherit; background: #fff; color: var(--ink); outline: none; margin-bottom: 6px; }
     /* Card panel: rename, move, and edit the checklist. */
     .card-panel { max-width: 460px; max-height: 86vh; overflow-y: auto; }
-    .cp-title { width: 100%; border: none; border-bottom: 1px solid transparent; background: none; font-family: var(--serif); font-size: 21px; font-weight: 500; color: var(--ink); padding: 2px 0; outline: none; }
+    /* Panel lines wrap and grow with their text, so a long name shows in full. */
+    textarea.line { display: block; resize: none; overflow: hidden; }
+    .cp-title { width: 100%; border: none; border-bottom: 1px solid transparent; background: none; font-family: var(--serif); font-size: 21px; font-weight: 500; line-height: 1.25; color: var(--ink); padding: 2px 0; outline: none; }
     .cp-title:focus { border-bottom-color: var(--line); }
     .cp-meta { font-size: 12px; color: var(--muted); margin: 4px 0 12px; }
     .cp-meta a { color: var(--ink-soft); }
@@ -570,15 +572,15 @@
     .tag-red { --tag-bg: #FFE2DD; --tag-ink: #5D1715; }
     .cp-label { font-size: 11px; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
     .cp-items { margin-bottom: 6px; }
-    .cp-item { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
-    .cp-item .ck { width: 16px; height: 16px; margin: 0; font-size: 11px; line-height: 13px; }
-    .cp-item input { flex: 1; min-width: 0; border: none; border-bottom: 1px solid transparent; background: none; font-size: 14px; font-family: inherit; color: var(--ink); padding: 3px 0; outline: none; }
-    .cp-item input:focus { border-bottom-color: var(--line); }
-    .cp-item.on input { text-decoration: line-through; color: var(--muted); }
-    .cp-item .del { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 15px; width: 22px; }
+    .cp-item { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; }
+    .cp-item .ck { width: 16px; height: 16px; margin: 4px 0 0; font-size: 11px; line-height: 13px; }
+    .cp-item textarea { flex: 1; min-width: 0; border: none; border-bottom: 1px solid transparent; background: none; font-size: 14px; line-height: 1.35; font-family: inherit; color: var(--ink); padding: 3px 0; outline: none; }
+    .cp-item textarea:focus { border-bottom-color: var(--line); }
+    .cp-item.on textarea { text-decoration: line-through; color: var(--muted); }
+    .cp-item .del { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 15px; width: 22px; margin-top: 2px; }
     .cp-item .del:hover { color: var(--ink); }
     .cp-newline .ck { cursor: default; opacity: .45; }
-    .cp-item input.cp-new::placeholder { color: var(--muted); }
+    .cp-item textarea.cp-new::placeholder { color: var(--muted); }
     .cp-keys { font-size: 11px; color: var(--muted); margin-top: 4px; }
     .cp-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
     .cp-foot .btn-danger, .cp-foot .btn-primary { padding: 6px 12px; font-size: 13px; }
@@ -2595,13 +2597,13 @@
       if (!c) { closeCardPanel(); showMessage('That card was deleted in Notion.', 'error'); return; }
       // Redraw without losing what is being typed.
       const a = document.activeElement;
-      const keep = a && panelEl.contains(a) && a.tagName === 'INPUT'
-        ? { sel: a.id ? '#' + a.id : `[data-item="${a.closest('[data-item]')?.dataset.item}"] input`,
+      const keep = a && panelEl.contains(a) && a.matches('textarea.line')
+        ? { sel: a.id ? '#' + a.id : `[data-item="${a.closest('[data-item]')?.dataset.item}"] textarea`,
             value: a.value, start: a.selectionStart, end: a.selectionEnd } : null;
       const it = boardItems[c.id];
       quietRender = true;
       panelEl.innerHTML = `
-        <input class="cp-title" id="cpTitle" value="${escapeHtml(c.title)}" maxlength="300" aria-label="Card name">
+        <textarea class="cp-title line" id="cpTitle" rows="1" maxlength="300" aria-label="Card name">${escapeHtml(c.title)}</textarea>
         <div class="cp-meta">${c.date ? fmtCardDate(c.date) + ' · ' : ''}<a href="${escapeHtml(c.url || '#')}" target="_blank" rel="noopener">Open in Notion</a></div>
         <div class="cp-status">${BOARD_COLUMNS.map(s =>
           `<button type="button" data-status="${s}" class="${c.status === s ? 'on' : ''}">${s}</button>`).join('')}</div>
@@ -2612,10 +2614,10 @@
           <div class="cp-items">${it ? it.items.map(i => `
             <div class="cp-item ${i.checked ? 'on' : ''}" data-item="${i.id}">
               <button type="button" class="ck ${i.checked ? 'on' : ''}" data-act="check" aria-label="${i.checked ? 'Uncheck' : 'Check'}"></button>
-              <input value="${escapeHtml(i.text)}" data-act="text" maxlength="500" aria-label="Checklist item">
+              <textarea class="line" data-act="text" rows="1" maxlength="500" aria-label="Checklist item">${escapeHtml(i.text)}</textarea>
               <button type="button" class="del" data-act="del" title="Remove item">×</button>
             </div>`).join('') : '<div class="hint">Loading the checklist…</div>'}</div>
-          <div class="cp-item cp-newline"><span class="ck"></span><input class="cp-new" id="cpNew" placeholder="Add an item" maxlength="500" enterkeyhint="next" aria-label="New checklist item"></div>
+          <div class="cp-item cp-newline"><span class="ck"></span><textarea class="cp-new line" id="cpNew" rows="1" placeholder="Add an item" maxlength="500" enterkeyhint="next" aria-label="New checklist item"></textarea></div>
           <div class="cp-keys">${isMobile ? 'Return adds the item and starts the next one.' : 'Enter or Shift+Enter starts the next item. Backspace on an empty item removes it.'}</div>
           ${it && it.other ? '<div class="hint">This card also has notes. Open it in Notion to see them.</div>' : ''}`}
         <div class="cp-foot">
@@ -2627,7 +2629,24 @@
         const n = panelEl.querySelector(keep.sel);
         if (n) { n.value = keep.value; n.focus(); try { n.setSelectionRange(keep.start, keep.end); } catch {} }
       }
+      panelEl.querySelectorAll('textarea.line').forEach(fitLine);
     }
+    // A line is one paragraph: it grows to show all its text, and a pasted
+    // line break becomes a space (Enter moves to the next line instead).
+    function fitLine(el) {
+      el.style.height = 'auto';
+      el.style.height = el.scrollHeight + 'px';
+    }
+    panelEl.addEventListener('input', (e) => {
+      const t = e.target;
+      if (!t.matches('textarea.line')) return;
+      if (t.value.includes('\n')) {
+        const at = t.selectionStart;
+        t.value = t.value.replace(/\s*\n+\s*/g, ' ');
+        try { t.setSelectionRange(at, at); } catch {}
+      }
+      fitLine(t);
+    });
 
     panelEl.addEventListener('click', (e) => {
       const id = panelCard;
@@ -2653,9 +2672,13 @@
     }
     panelEl.addEventListener('keydown', (e) => {
       const t = e.target;
-      if (t.tagName !== 'INPUT' || e.isComposing) return;
-      const lines = [...panelEl.querySelectorAll('#cpTitle, .cp-item input')];
+      if (!t.matches('textarea.line') || e.isComposing) return;
+      const lines = [...panelEl.querySelectorAll('textarea.line')];
       const at = lines.indexOf(t);
+      // In a line that wraps, the arrows first move the cursor inside it.
+      const wraps = t.clientHeight > (parseFloat(getComputedStyle(t).lineHeight) || 20) * 1.6;
+      if (wraps && ((e.key === 'ArrowUp' && t.selectionStart > 0)
+          || (e.key === 'ArrowDown' && t.selectionEnd < t.value.length))) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         if (t.id === 'cpNew') {
