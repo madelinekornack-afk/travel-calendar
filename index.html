@@ -515,11 +515,8 @@
     .bcol-body { flex: 1; overflow-y: auto; min-height: 40px; padding: 1px; }
     .bcol[data-status="Now"] { --col-bg: #F2F7F2; --pill-bg: #DBEDDB; --pill-ink: #1C3829; --pill-dot: #6C9B7D; }
     .bcol[data-status="Today"] { --col-bg: #F1F6F9; --pill-bg: #D3E5EF; --pill-ink: #183347; --pill-dot: #5B97BD; }
-    .bcol[data-status="Paused"], .bcol[data-status="Backlog"] { --col-bg: #F5F2EE; --pill-bg: #E3E2E0; --pill-ink: #32302C; --pill-dot: #A39886; }
+    .bcol[data-status="Paused"], .bcol[data-status="Backlog"], .bcol[data-status="Done"] { --col-bg: #F5F2EE; --pill-bg: #E3E2E0; --pill-ink: #32302C; --pill-dot: #A39886; }
     .bcol[data-status="Next"] { --col-bg: #FAF2F5; --pill-bg: #F5E0E9; --pill-ink: #4C2337; --pill-dot: #C14C8A; }
-    .bcol.done-zone { flex: 0 0 110px; background: none; border: 1.5px dashed var(--line); --pill-bg: #E3E2E0; --pill-ink: #32302C; --pill-dot: #A39886; }
-    .bcol.done-zone .hint { margin: 4px 3px; }
-    .bcol.done-zone.over { border-color: var(--ink); box-shadow: none; background: var(--paper-dim); }
     .bcard {
       background: #fff; border: 1px solid var(--line); border-radius: 8px; position: relative;
       padding: 7px 9px; margin-bottom: 6px; font-size: 13px; line-height: 1.35;
@@ -761,7 +758,6 @@
       .board { overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 12px; align-items: flex-start; }
       .bcol { flex: 0 0 82vw; max-width: none; scroll-snap-align: start; }
       .bcol-body { overflow: visible; }
-      .bcol.done-zone { flex: 0 0 40vw; }
       .goal-bal { font-size: 20px; }
       .day-marks { gap: 1px; margin-left: 2px; }
       .log-icon { font-size: 11px; }
@@ -1916,8 +1912,8 @@
     }
 
     // ----- Notion cards, shared by the Day and Board tabs -----
-    // One read loads every open card. The Day tab shows Now + Today; the Board
-    // shows all of them. While either tab is open, the cards reload every 15
+    // One read loads every card, Done included. The Day tab shows Now + Today;
+    // the Board shows all of them. While either tab is open, the cards reload every 15
     // seconds, when the page gets focus, and when the tab opens, so a change
     // made in the Notion app shows up here within 15 seconds.
     // The last loaded board is kept in this browser, so it shows at once and
@@ -2269,8 +2265,9 @@
     };
 
     // ===== Board tab =====
-    // Columns in the order of her Notion board. Done is a drop zone, not a column.
-    const BOARD_COLUMNS = ['Now', 'Today', 'Paused', 'Next', 'Backlog'];
+    // Columns in the order of her Notion board. Done is a column there too,
+    // with every finished card (the Notion view has no filter).
+    const BOARD_COLUMNS = ['Now', 'Today', 'Paused', 'Next', 'Backlog', 'Done'];
     const colRank = c => { const i = BOARD_COLUMNS.indexOf(c.status); return i < 0 ? 99 : i; };
     const isTmp = id => String(id).startsWith('tmp-');
     const isDivider = c => /^[\s—–\-_~·.]{3,}$/.test(c.title || '');
@@ -2281,7 +2278,6 @@
     let addingIn = null;       // the column whose add box is open
     let boardDirty = false;    // a redraw waited for a drag to end
     let quietRender = false;   // redrawing: ignore the focusout this causes
-    const offBoard = new Map();  // cards just marked Done or deleted, kept for Undo
     const itemWriteAt = {};      // when each card's checklist was last changed here
 
     function renderBoard() {
@@ -2306,11 +2302,7 @@
             <button class="plus" data-add="${s}" title="Add a card to ${s}">+</button></div>
           <div class="bcol-body">${cols[s].map(c => cardHtml(c, placed.get(c.id))).join('')}${addingIn === s
             ? `<input class="badd" data-col="${s}" placeholder="Name, then Enter" maxlength="300" enterkeyhint="done">` : ''}</div>
-        </div>`).join('') + `
-        <div class="bcol done-zone" data-status="Done">
-          <div class="bcol-head"><span class="pill">Done</span></div>
-          <div class="hint">Drop a card here when it is done.</div>
-        </div>`;
+        </div>`).join('');
       quietRender = false;
       board.scrollLeft = left;
       board.querySelectorAll('.bcol-body').forEach(b => { b.scrollTop = scrolls[b.parentNode.dataset.status] || 0; });
@@ -2399,20 +2391,14 @@
     }
 
     function setLocalStatus(id, status) {
-      const c = boardCards.find(x => x.id === id) || offBoard.get(id);
+      const c = boardCards.find(x => x.id === id);
       if (!c) return;
       c.status = status;
-      if (status === 'Done') { boardCards = boardCards.filter(x => x !== c); offBoard.set(id, c); }
-      else if (!boardCards.includes(c)) {
-        boardCards.push(c);
-        offBoard.delete(id);
-        boardCards.sort((a, b) => (a.date || '~').localeCompare(b.date || '~'));   // stable: same-date order stays
-      }
       redrawCards();
     }
 
     function moveCard(id, status) {
-      const c = boardCards.find(x => x.id === id) || offBoard.get(id);
+      const c = boardCards.find(x => x.id === id);
       if (!c || c.status === status || isTmp(id) || !notionReady()) { renderBoard(); return; }
       const from = c.status;
       setLocalStatus(id, status);
@@ -2438,7 +2424,7 @@
     }
 
     async function renameCard(id, title) {
-      const c = boardCards.find(x => x.id === id) || offBoard.get(id);
+      const c = boardCards.find(x => x.id === id);
       title = (title || '').trim();
       if (!c || !title || title === c.title || !notionReady()) return;
       const old = c.title;
@@ -2450,7 +2436,7 @@
 
     // Tags: one click on a chip adds or removes it. Colors follow at once.
     async function toggleTag(id, tag) {
-      const c = boardCards.find(x => x.id === id) || offBoard.get(id);
+      const c = boardCards.find(x => x.id === id);
       if (!c || isTmp(id) || !notionReady()) return;
       const old = c.tags || [];
       c.tags = old.includes(tag) ? old.filter(t => t !== tag) : [...old, tag];
@@ -2605,7 +2591,7 @@
     }
     function renderCardPanel() {
       if (!panelCard) return;
-      const c = boardCards.find(x => x.id === panelCard) || offBoard.get(panelCard);
+      const c = boardCards.find(x => x.id === panelCard);
       if (!c) { closeCardPanel(); showMessage('That card was deleted in Notion.', 'error'); return; }
       // Redraw without losing what is being typed.
       const a = document.activeElement;
@@ -2617,7 +2603,7 @@
       panelEl.innerHTML = `
         <input class="cp-title" id="cpTitle" value="${escapeHtml(c.title)}" maxlength="300" aria-label="Card name">
         <div class="cp-meta">${c.date ? fmtCardDate(c.date) + ' · ' : ''}<a href="${escapeHtml(c.url || '#')}" target="_blank" rel="noopener">Open in Notion</a></div>
-        <div class="cp-status">${[...BOARD_COLUMNS, 'Done'].map(s =>
+        <div class="cp-status">${BOARD_COLUMNS.map(s =>
           `<button type="button" data-status="${s}" class="${c.status === s ? 'on' : ''}">${s}</button>`).join('')}</div>
         ${tagOptions.length ? `<div class="cp-tags" aria-label="Tags">${tagOptions.map(o =>
           `<button type="button" data-tag="${escapeHtml(o.name)}" class="tag-${escapeHtml(o.color || 'default')} ${(c.tags || []).includes(o.name) ? 'on' : ''}">${escapeHtml(o.name)}</button>`).join('')}</div>` : ''}
