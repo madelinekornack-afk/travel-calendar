@@ -2331,7 +2331,7 @@
       const placed = new Map(dayBlocks.filter(b => b.notion_id).map(b => [b.notion_id, b]));
       const cols = Object.fromEntries(BOARD_COLUMNS.map(s => [s, []]));
       boardCards.forEach(c => { if (cols[c.status]) cols[c.status].push(c); });
-      BOARD_COLUMNS.forEach(s => { cols[s] = placeLines(cols[s], s); });
+      BOARD_COLUMNS.forEach(s => { cols[s] = placeByHand(cols[s], s); });
       board.classList.toggle('stale', notionState === 'error' && boardCards.length > 0);
       quietRender = true;
       board.innerHTML = BOARD_COLUMNS.map(s => `
@@ -2481,7 +2481,9 @@
 
     // Cards keep Notion's order: by date, undated last. Same-date order stays.
     const dayOf = c => (c.date || '').slice(0, 10);
-    const sortByDate = () => boardCards.sort((a, b) => (dayOf(a) || '~').localeCompare(dayOf(b) || '~'));
+    // Plain comparison, not localeCompare: collation would put '~' (undated) first.
+    const byDay = c => dayOf(c) || '~';
+    const sortByDate = () => boardCards.sort((a, b) => byDay(a) < byDay(b) ? -1 : byDay(a) > byDay(b) ? 1 : 0);
 
     // A new card is dated today (her default); she changes it in the panel.
     async function createCard(status, title) {
@@ -2537,12 +2539,24 @@
       await boardWrite({ action: 'rename', id, title, rich: line.rich }, 'rename it', () => { Object.assign(c, old); redrawCards(); syncBlockNames(); });
     }
 
-    // ----- Divider lines: placed by hand, kept in board_dividers -----
-    // A line sits after the card it was dropped under; if that card has left
-    // the column, before the card it was dropped above; failing both, at the
-    // same position. A line with no saved spot stays where Notion's date puts it.
-    function placeLines(list, status) {
-      const spot = c => isDivider(c) && linePos[c.id] && linePos[c.id].status === status ? linePos[c.id] : null;
+    // ----- Cards and lines placed by hand, kept in board_dividers -----
+    // A dropped card sits after the card it was dropped under; if that card has
+    // left the column, before the card it was dropped above; failing both, at
+    // the same position. Anything never dropped stays in Notion's date order.
+    function placeByHand(list, status) {
+      const byId = new Map(list.map(c => [c.id, c]));
+      const spot = c => {
+        const p = linePos[c.id];
+        if (!p || p.status !== status) return null;
+        if (isDivider(c)) return p;
+        // A card keeps its spot while it still fits the date order around it
+        // (undated sorts last). A new day that does not fit, picked here or in
+        // Notion, puts it back in date order.
+        const d = dayOf(c) || '~', A = byId.get(p.after_id), B = byId.get(p.before_id);
+        const fitsA = !A || isDivider(A) || (dayOf(A) || '~') <= d;
+        const fitsB = !B || isDivider(B) || d <= (dayOf(B) || '~');
+        return fitsA && fitsB ? p : null;
+      };
       const out = list.filter(c => !spot(c));
       list.filter(spot)
         .sort((a, b) => (spot(a).updated_at || '').localeCompare(spot(b).updated_at || ''))
@@ -2573,8 +2587,8 @@
       renderBoard();
     }
 
-    // While a line drags over a column, show where it will land.
-    function showLineSlot(col, y) {
+    // While a card drags over a column, show where it will land.
+    function showDropSlot(col, y) {
       document.querySelectorAll('#board .bdrop').forEach(n => n.remove());
       if (!col) return null;
       const body = col.querySelector('.bcol-body');
@@ -2592,39 +2606,66 @@
                idx: at >= 0 ? at : cards.length };
     }
 
-    // The date a line needs in Notion: that of the card just above it, or of
-    // the card just below when the line is at the top. Lines are skipped. A
-    // neighbor with no date means no change (undated cards sort last in
+    // The day a dropped card needs in Notion, which sorts the board by date
+    // (lines are skipped as neighbors). A line takes the day of the card just
+    // above it, or just below at the top. A card keeps its day when it fits
+    // between its new neighbors, and otherwise takes the nearest day that
+    // fits. An undated neighbor means no change (undated cards sort last in
     // Notion). Her rule: an open card never gets a past date.
-    function lineDate(id, status) {
-      const list = placeLines(boardCards.filter(c => c.status === status), status);
-      const at = list.findIndex(c => c.id === id);
-      if (at < 0) return null;
-      const near = list.slice(0, at).reverse().find(c => !isDivider(c)) || list.slice(at + 1).find(c => !isDivider(c));
-      let day = near && near.date ? near.date.slice(0, 10) : null;
+    function dayForSlot(c, slot) {
+      const list = placeByHand(boardCards.filter(x => x.status === slot.status && x.id !== c.id), slot.status);
+      let at = list.findIndex(x => x.id === slot.after_id);
+      if (at >= 0) at += 1;
+      else { at = list.findIndex(x => x.id === slot.before_id); if (at < 0) at = Math.min(slot.idx || 0, list.length); }
+      const up = list.slice(0, at).reverse().find(x => !isDivider(x)), down = list.slice(at).find(x => !isDivider(x));
+      let day;
+      if (isDivider(c)) day = up ? dayOf(up) : down ? dayOf(down) : '';
+      else {
+        const mine = dayOf(c) || '~', upDay = up ? dayOf(up) || '~' : '', downDay = down ? dayOf(down) || '~' : '~';
+        if (upDay <= mine && mine <= downDay) return null;
+        day = upDay > mine ? dayOf(up) : dayOf(down);
+      }
+      day = day || null;
       const today = toLocalDateStr(new Date());
-      if (day && status !== 'Done' && day < today) day = today;
+      if (day && slot.status !== 'Done' && day < today) day = today;
       return day;
     }
 
-    async function placeLine(id, slot) {
+    // Drop a card (or a line) at a spot in a column. The spot is saved in
+    // board_dividers so every device shows the same order. Crossing into
+    // another day's cards takes that day; Done cards keep the day they were
+    // finished. A date change says so, with Undo.
+    async function placeAt(id, slot) {
       const c = boardCards.find(x => x.id === id);
       if (!c || isTmp(id)) { renderBoard(); return; }
-      const old = linePos[id];
+      const line = isDivider(c);
+      if (c.status === slot.status) {
+        const list = placeByHand(boardCards.filter(x => x.status === slot.status), slot.status);
+        const at = list.indexOf(c);
+        if ((list[at - 1]?.id || null) === slot.after_id && (list[at + 1]?.id || null) === slot.before_id) { renderBoard(); return; }
+      } else if (!notionReady()) { renderBoard(); return; }
+      const old = linePos[id], oldDate = c.date;
+      const day = slot.status === 'Done' && !line ? null : dayForSlot(c, slot);
       const row = { notion_id: id, ...slot, updated_at: new Date().toISOString() };
       linePos[id] = row;
       lineWriteAt = Date.now();
-      if (c.status !== slot.status) moveCard(id, slot.status);   // a line can change column too
+      const redate = day && day !== dayOf(c) && notionState === 'ok';
+      if (redate) c.date = day;
+      if (c.status !== slot.status) moveCard(id, slot.status);
       else redrawCards();
-      // Notion sorts the board by date, so the line takes a date that puts it
-      // near the same spot there.
-      const day = lineDate(id, slot.status);
-      if (day && day !== (c.date || '').slice(0, 10) && notionState === 'ok') {
-        const oldDate = c.date;
-        c.date = day;
-        boardWrite({ action: 'schedule', id, day }, "set the line's date", () => { c.date = oldDate; redrawCards(); });
+      if (redate) {
+        const back = () => { c.date = oldDate; redrawCards(); };
+        boardWrite({ action: 'schedule', id, day }, line ? "set the line's date" : 'change the date', back);
+        if (!line && oldDate) showToast(`${shortTitle(c.title)} is now ${fmtCardDate(day)}`, () => {
+          back();
+          if (old) linePos[id] = old; else delete linePos[id];
+          redrawCards();
+          boardWrite({ action: 'schedule', id, day: oldDate.slice(0, 10) }, 'change the date back');
+          writeBlock(db => old ? db.from('board_dividers').upsert(old).select()
+            : db.from('board_dividers').delete().eq('notion_id', id).select(), 'put it back');
+        });
       }
-      const saved = await writeBlock(db => db.from('board_dividers').upsert(row).select(), 'save where the line goes');
+      const saved = await writeBlock(db => db.from('board_dividers').upsert(row).select(), 'save where the card goes');
       lineWriteAt = Date.now();
       if (!saved) { if (old) linePos[id] = old; else delete linePos[id]; redrawCards(); }
       else saveBoardCache();
@@ -3092,7 +3133,7 @@
       const kind = card ? 'card' : grip ? (grip.classList.contains('top') ? 'resizeTop' : 'resize') : 'move';
       const b = blockEl && dayBlocks.find(x => x.id === blockEl.dataset.block);
       dd = { kind, el: card || blockEl, cardId: card && card.dataset.card, block: b,
-             isLine: !!(card && card.classList.contains('divider')),
+             onBoard: !!(card && card.classList.contains('bcard')),
              x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse',
              grabMin: b ? minuteAt(e.clientY) - b.start_min : 0 };
       if (dd.touch) dd.timer = setTimeout(() => dayDragStart(), 300);
@@ -3184,7 +3225,7 @@
         if (boardMode) {
           const col = over ? null : columnAt(e.clientX, e.clientY);
           markColumn(col);
-          if (dd.isLine) showLineSlot(col, e.clientY);
+          if (dd.onBoard) showDropSlot(col, e.clientY);
           edgeScroll(e.clientX);
         }
       } else if (dd.kind === 'move') {
@@ -3231,11 +3272,11 @@
       const over = overTimeline(e.clientX, e.clientY);
       const m = minuteAt(e.clientY);
       const col = onBoard && !over ? columnAt(e.clientX, e.clientY) : null;
-      const slot = d.isLine && col ? showLineSlot(col, e.clientY) : null;
+      const slot = onBoard && col ? showDropSlot(col, e.clientY) : null;
       dayDragEnd();
       if (d.kind === 'card') {
         if (over) placeCard(d.cardId, m);
-        else if (slot) placeLine(d.cardId, slot);
+        else if (slot) placeAt(d.cardId, slot);
         else if (col) moveCard(d.cardId, col.dataset.status);
         else renderBoard();
         return;
