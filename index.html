@@ -1850,7 +1850,6 @@
     // the card's date in Notion to that day, and ✓ marks the card Done there.
     const DAY_START = 6 * 60, DAY_END = 24 * 60, HOUR_PX = 56, SNAP = 15, DEFAULT_LEN = 30;
     let dayDate = toLocalDateStr(new Date());
-    let notionCards = [];
     let notionState = 'loading';
     let dayBlocks = [];
     let dayTrips = [];
@@ -1912,8 +1911,6 @@
       if (c && Array.isArray(c.cards)) { boardCards = c.cards; boardAt = c.at; boardItems = c.items || {}; }
     } catch {}
     const isOpenStatus = s => s === 'Now' || s === 'Today';
-    const deriveDayCards = () => { notionCards = boardCards.filter(c => isOpenStatus(c.status)); };
-    deriveDayCards();
 
     function saveBoardCache() {
       try { localStorage.setItem(BOARD_CACHE, JSON.stringify({ at: boardAt, cards: boardCards, items: boardItems })); } catch {}
@@ -1937,7 +1934,6 @@
             boardCards = res.cards;
             boardAt = Date.now();
             notionState = 'ok';
-            deriveDayCards();
             saveBoardCache();
             queueItems();
             syncBlockNames();
@@ -2051,7 +2047,8 @@
 
     function renderDaySide() {
       const placed = new Set(dayBlocks.map(b => b.notion_id).filter(Boolean));
-      const cards = notionCards.filter(c => !placed.has(c.id));
+      const dayCards = boardCards.filter(c => isOpenStatus(c.status));
+      const cards = dayCards.filter(c => !placed.has(c.id));
       const box = document.getElementById('dayCards');
       box.innerHTML = cards.map(c => `
         <div class="dcard ${cardColor(c.title, c.tags)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}${escapeHtml(c.title)}</div>`).join('');
@@ -2062,7 +2059,7 @@
         : notionState === 'no_token' || notionState === 'expired' ? notionKeyNote()
         : notionState === 'error' ? (boardAt ? `Notion is not answering. Showing cards from ${fmtClock(boardAt)}.` : 'Could not read Notion. Try ↻ Refresh.')
         : cards.length ? 'Drag a card onto a time, or tap it and then tap a time. To add something else, drag down on an empty spot.'
-        : notionCards.length ? 'Everything is on the timeline.' : 'Nothing in Now or Today on your Notion board.';
+        : dayCards.length ? 'Everything is on the timeline.' : 'Nothing in Now or Today on your Notion board.';
     }
 
     function renderDay() {
@@ -2160,11 +2157,7 @@
     function notionSync(body) {
       if (notionState !== 'ok') return;
       if ((body.action === 'schedule' || body.action === 'unschedule') && body.day < toLocalDateStr(new Date())) return;
-      writesInFlight++;
-      callNotion(body)
-        .then(r => { if (r.error) { console.error('Notion write:', r.error); showMessage('Notion did not save that change. Try again.', 'error'); } })
-        .catch(e => { console.error('Notion write:', e); showMessage('Notion did not save that change. Try again.', 'error'); })
-        .finally(() => { writesInFlight--; lastWriteEnd = Date.now(); });
+      boardWrite(body, 'save that change');
     }
 
     async function placeCard(cardId, startMin) {
@@ -2174,7 +2167,6 @@
       const toToday = !isOpenStatus(card.status) && dayDate === toLocalDateStr(new Date());
       if (toToday) card.status = 'Today';
       if (dayDate >= toLocalDateStr(new Date())) card.date = dayDate;   // what Notion gets below
-      deriveDayCards();
       const start = clampStart(snap(startMin), DEFAULT_LEN);
       const row = { day: dayDate, notion_id: card.id, title: card.title, color: cardColor(card.title, card.tags),
                     start_min: start, end_min: start + DEFAULT_LEN };
@@ -2378,7 +2370,6 @@
     }
 
     function redrawCards() {
-      deriveDayCards();
       saveBoardCache();
       renderBoard();
       renderDaySide();
