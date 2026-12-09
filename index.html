@@ -2324,12 +2324,11 @@
       if (isDivider(c))
         return `<div class="bcard divider${tmp ? ' tmp' : ''}" ${attrs} title="Divider"><span class="rule"></span><span class="bmeta">${date}</span></div>`;
       const list = boardItems[c.id]?.items || [];
-      const done = list.filter(i => i.checked).length;
       const at = block ? `<span class="at" title="On the timeline">${fmtMin(block.start_min)}</span>` : '';
       return `
         <div class="bcard ${boardColor(c)}${tmp ? ' tmp' : ''}" ${attrs}>
           <div class="bt">${escapeHtml(c.title || 'Untitled')}</div>
-          <div class="bmeta">${date ? `<span>${date}</span>` : ''}${list.length ? `<span>${done}/${list.length} done</span>` : ''}${at}</div>
+          <div class="bmeta">${date ? `<span>${date}</span>` : ''}${at}</div>
           ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${escapeHtml(i.text)}</span></li>`).join('')}</ul>` : ''}
           ${tmp ? '' : `<button class="bx" data-del="${c.id}" title="Delete card">×</button>`}
         </div>`;
