@@ -608,7 +608,6 @@
     .cp-item .del { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 15px; width: 22px; margin-top: 2px; }
     .cp-item .del:hover { color: var(--ink); }
     .cp-newline .ck { cursor: default; opacity: .45; }
-    .cp-keys { font-size: 11px; color: var(--muted); margin-top: 4px; }
     /* Notes: free lines that never show on the card. */
     .cp-notes-label { margin-top: 16px; }
     .cp-notes { min-height: 30px; cursor: text; padding-bottom: 2px; }
@@ -2877,7 +2876,6 @@
               <button type="button" class="del" data-act="del" title="Remove item">×</button>
             </div>`).join('') : '<div class="hint">Loading the checklist…</div>'}</div>
           <div class="cp-item cp-newline"><span class="ck"></span><div class="cp-new line" id="cpNew" contenteditable="true" role="textbox" data-placeholder="Add an item" enterkeyhint="next" aria-label="New checklist item"></div></div>
-          <div class="cp-keys">${isMobile ? 'Return adds the item and starts the next one.' : 'Enter or Shift+Enter starts the next item. Backspace on an empty item removes it. \u2318B makes words bold.'}</div>
           ${it && it.other ? '<div class="hint">This card has more in Notion. Open it there to see it.</div>' : ''}
           <div class="cp-label cp-notes-label">Notes</div>
           <div class="cp-notes" id="cpNotes">${notesHtml()}</div>`}
