@@ -525,6 +525,10 @@
     .bcard:hover { border-color: var(--muted); }
     .bcard .bt { padding-right: 14px; word-break: break-word; }
     .bcard .bmeta { font-size: 11px; color: var(--muted); margin-top: 3px; display: flex; gap: 8px; }
+    /* A card's date opens a calendar to change it. */
+    .bdate { position: relative; cursor: pointer; border-radius: 3px; }
+    .bdate:hover { color: var(--ink); text-decoration: underline dotted; }
+    .bdate input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
     .bcard .bmeta:empty { display: none; }
     .bcard .bmeta .at { color: var(--accent); }
     .bcard .bx { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border: none; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; opacity: 0; }
@@ -2298,6 +2302,8 @@
     function renderBoard() {
       if (!boardMode) return;
       if (dd) { boardDirty = true; return; }
+      // Redrawing would close a card's open calendar: wait until it closes.
+      if (document.activeElement && document.activeElement.matches('.bdate input')) { boardDirty = true; return; }
       const board = document.getElementById('board');
       // Keep what is being typed and where each column is scrolled.
       const a = document.activeElement;
@@ -2371,7 +2377,7 @@
       return `
         <div class="bcard ${boardColor(c)}${tmp ? ' tmp' : ''}" ${attrs}>
           <div class="bt">${richHtml(c.rich, c.title || 'Untitled')}</div>
-          <div class="bmeta">${date ? `<span>${date}</span>` : ''}${at}</div>
+          <div class="bmeta">${date && !tmp ? `<label class="bdate" title="Change the date">${date}<input type="date" data-of="${c.id}" value="${dayOf(c)}" ${c.status === 'Done' ? '' : `min="${toLocalDateStr(new Date())}"`} aria-label="Change the date"></label>` : date ? `<span>${date}</span>` : ''}${at}</div>
           ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${richHtml(i.rich, i.text)}</span></li>`).join('')}</ul>` : ''}
           ${tmp ? '' : `<button class="bx" data-del="${c.id}" title="Delete card">×</button>`}
         </div>`;
@@ -2927,7 +2933,15 @@
       const input = boardEl.querySelector('.badd');
       if (input) { input.focus(); input.scrollIntoView({ block: 'nearest' }); }
     }
+    // Click a card's date: its calendar opens, and a new day saves at once.
+    boardEl.addEventListener('change', (e) => {
+      if (e.target.matches('.bdate input') && e.target.value) { e.target.blur(); setCardDate(e.target.dataset.of, e.target.value); }
+    });
+    boardEl.addEventListener('focusout', (e) => {
+      if (e.target.matches('.bdate input') && boardDirty && !dd) setTimeout(() => { boardDirty = false; renderBoard(); }, 0);
+    });
     boardEl.addEventListener('click', (e) => {
+      if (e.target.matches('.bdate input')) { try { e.target.showPicker(); } catch {} return; }
       const add = e.target.closest('[data-add]');
       if (add) { openAdd(add.dataset.add); return; }
       const ck = e.target.closest('[data-check]');
