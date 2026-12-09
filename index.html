@@ -2341,7 +2341,7 @@
       const placed = new Map(dayBlocks.filter(b => b.notion_id).map(b => [b.notion_id, b]));
       const cols = Object.fromEntries(BOARD_COLUMNS.map(s => [s, []]));
       boardCards.forEach(c => { if (cols[c.status]) cols[c.status].push(c); });
-      BOARD_COLUMNS.forEach(s => { cols[s] = placeByHand(cols[s], s); });
+      BOARD_COLUMNS.forEach(s => { cols[s] = columnOrder(cols[s], s); });
       board.classList.toggle('stale', notionState === 'error' && boardCards.length > 0);
       quietRender = true;
       board.innerHTML = BOARD_COLUMNS.map(s => `
@@ -2563,6 +2563,15 @@
     // A dropped card sits after the card it was dropped under; if that card has
     // left the column, before the card it was dropped above; failing both, at
     // the same position. Anything never dropped stays in Notion's date order.
+    // Columns follow Notion: date order first, undated last. A saved spot only
+    // orders a card (or line) among those of the same day (her ask 2026-12-09:
+    // "these should sort in date order like they do in notion").
+    function columnOrder(list, status) {
+      const hand = placeByHand(list, status);
+      const pos = new Map(hand.map((c, i) => [c, i]));
+      return hand.slice().sort((a, b) => byDay(a) < byDay(b) ? -1 : byDay(a) > byDay(b) ? 1 : pos.get(a) - pos.get(b));
+    }
+
     function placeByHand(list, status) {
       const byId = new Map(list.map(c => [c.id, c]));
       const spot = c => {
@@ -2633,7 +2642,7 @@
     // fits. An undated neighbor means no change (undated cards sort last in
     // Notion). Her rule: an open card never gets a past date.
     function dayForSlot(c, slot) {
-      const list = placeByHand(boardCards.filter(x => x.status === slot.status && x.id !== c.id), slot.status);
+      const list = columnOrder(boardCards.filter(x => x.status === slot.status && x.id !== c.id), slot.status);
       let at = list.findIndex(x => x.id === slot.after_id);
       if (at >= 0) at += 1;
       else { at = list.findIndex(x => x.id === slot.before_id); if (at < 0) at = Math.min(slot.idx || 0, list.length); }
@@ -2660,7 +2669,7 @@
       if (!c || isTmp(id)) { renderBoard(); return; }
       const line = isDivider(c);
       if (c.status === slot.status) {
-        const list = placeByHand(boardCards.filter(x => x.status === slot.status), slot.status);
+        const list = columnOrder(boardCards.filter(x => x.status === slot.status), slot.status);
         const at = list.indexOf(c);
         if ((list[at - 1]?.id || null) === slot.after_id && (list[at + 1]?.id || null) === slot.before_id) { renderBoard(); return; }
       } else if (!notionReady()) { renderBoard(); return; }
