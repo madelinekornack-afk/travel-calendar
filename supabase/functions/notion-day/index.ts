@@ -1,0 +1,242 @@
+// Reads and writes Madeline's Notion to-do board ("To Do: One at a time") for
+// the calendar's Day and Board tabs. Notion is the only place cards live: the
+// calendar is a live view of it, so there is nothing to keep in sync.
+//
+// Day tab: Now + Today cards; placing a block sets the card's date to that
+// plain day (no times on Notion cards, her ask 2026-12-06); ✓ marks it Done.
+// Board tab (2026-12-08): every open card, plus add, rename, move between
+// columns, delete (to Notion's trash, so Undo can restore it) and a checklist
+// inside each card. Checklist items are Notion to-do blocks in the card's
+// page, so the Notion app shows the same list when the card is opened.
+//
+// The Notion key comes from the NOTION_TOKEN secret, or else from app_secrets
+// (RLS on, no policies, so only this function's service role can read it);
+// she pastes it once in the calendar. JWT verification is off so the
+// browser's CORS preflight gets through; every request must instead carry the
+// calendar passphrase (x-trip-key), checked by reading one trips row under
+// its RLS policy.
+//
+// This file is a copy of the deployed function, kept in the repo so changes
+// are reviewed. Deploy it with the Supabase CLI or MCP; a push does not.
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const DB = "2378bc5c5ff480d7a1d1ea10fd8e6b28";
+const DS = "2378bc5c-5ff4-81d8-bce9-000beb4713a9"; // the board's one data source
+const NOTION_VERSION = "2026-03-11";
+const STATUSES = ["Now", "Today", "Next", "Paused", "Backlog", "Done"];
+const ID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-trip-key",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+class NotionError extends Error {
+  constructor(message: string, public status: number, public code: string) { super(message); }
+}
+
+async function getToken(): Promise<string | null> {
+  const env = Deno.env.get("NOTION_TOKEN");
+  if (env) return env;
+  const { data } = await admin.from("app_secrets").select("value").eq("name", "notion_token").maybeSingle();
+  return data?.value || null;
+}
+
+async function notion(token: string, path: string, method: string, body?: unknown) {
+  const r = await fetch(`https://api.notion.com/v1/${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, "Notion-Version": NOTION_VERSION, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new NotionError(data.message || `Notion ${r.status}`, r.status, data.code || "");
+  return data;
+}
+
+const plain = (rt: any[] = []) => rt.map((t: any) => t.plain_text).join("");
+const text = (s: string) => [{ type: "text", text: { content: s.slice(0, 2000) } }];
+const need = (v: unknown, what: string) => {
+  if (typeof v !== "string" || !ID.test(v)) throw new NotionError(`bad ${what}`, 400, "bad_request");
+  return v;
+};
+
+function card(p: any) {
+  return {
+    id: p.id,
+    title: plain(p.properties.Name?.title),
+    status: p.properties.Status?.status?.name,
+    date: p.properties.date?.date?.start || null,
+    tags: (p.properties.Tag?.multi_select || []).map((o: any) => o.name),
+    url: p.url,
+    created: p.created_time,
+    edited: p.last_edited_time,
+  };
+}
+
+async function query(token: string, filter: unknown) {
+  const out: any[] = [];
+  let cursor: string | undefined;
+  do {
+    const res = await notion(token, `data_sources/${DS}/query`, "POST", {
+      filter,
+      sorts: [{ property: "date", direction: "ascending" }],
+      page_size: 100,
+      ...(cursor ? { start_cursor: cursor } : {}),
+    });
+    out.push(...res.results);
+    cursor = res.has_more ? res.next_cursor : undefined;
+  } while (cursor);
+  return out.map(card);
+}
+
+// The checklist is the card page's top-level to-do blocks. Other blocks
+// (notes, images) stay in Notion; `other` counts them so the page can say so.
+async function items(token: string, pageId: string) {
+  const res = await notion(token, `blocks/${pageId}/children?page_size=100`, "GET");
+  const list = res.results.filter((b: any) => b.type === "to_do" && !b.in_trash);
+  return {
+    items: list.map((b: any) => ({ id: b.id, text: plain(b.to_do.rich_text), checked: !!b.to_do.checked })),
+    other: res.results.length - list.length,
+  };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+
+  const key = req.headers.get("x-trip-key") || "";
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { "x-trip-key": key } },
+  });
+  const { data: probe } = await sb.from("trips").select("id").limit(1);
+  if (!probe || !probe.length) return json({ error: "bad_key" }, 401);
+
+  try {
+    const b = await req.json().catch(() => ({}));
+    const { action } = b;
+
+    if (action === "set_token") {
+      const t = String(b.token || "").trim();
+      if (!t) return json({ error: "empty" }, 400);
+      try { await notion(t, `databases/${DB}`, "GET"); }
+      catch (e) { return json({ error: "Notion did not accept that key: " + (e as Error).message }, 400); }
+      const { error } = await admin.from("app_secrets").upsert({ name: "notion_token", value: t, updated_at: new Date().toISOString() });
+      if (error) throw error;
+      return json({ ok: true });
+    }
+
+    const token = await getToken();
+    if (!token) return json({ error: "no_token" });
+
+    // ----- Day tab (unchanged behavior) -----
+    if (!action || action === "list") {
+      const cards = await query(token, { or: ["Now", "Today"].map((s) => ({ property: "Status", status: { equals: s } })) });
+      return json({ cards });
+    }
+
+    // Placing, moving or removing a block: the card's date becomes that plain
+    // day. A card placed on today's timeline from another column moves to Today.
+    if (action === "schedule" || action === "unschedule") {
+      const properties: any = { date: { date: { start: b.day } } };
+      if (b.status && STATUSES.includes(b.status)) properties.Status = { status: { name: b.status } };
+      await notion(token, `pages/${need(b.id, "id")}`, "PATCH", { properties });
+      return json({ ok: true });
+    }
+
+    if (action === "done" || action === "undone") {
+      await notion(token, `pages/${need(b.id, "id")}`, "PATCH", {
+        properties: { Status: { status: { name: action === "done" ? "Done" : "Today" } } },
+      });
+      return json({ ok: true });
+    }
+
+    // ----- Board tab -----
+    if (action === "board") {
+      const cards = await query(token, { property: "Status", status: { does_not_equal: "Done" } });
+      return json({ cards, at: new Date().toISOString() });
+    }
+
+    if (action === "create") {
+      const title = String(b.title || "").trim();
+      if (!title || !STATUSES.includes(b.status)) return json({ error: "bad_request" }, 400);
+      const p = await notion(token, "pages", "POST", {
+        parent: { type: "data_source_id", data_source_id: DS },
+        properties: { Name: { title: text(title) }, Status: { status: { name: b.status } } },
+      });
+      return json({ card: card(p) });
+    }
+
+    if (action === "rename") {
+      const title = String(b.title || "").trim();
+      if (!title) return json({ error: "bad_request" }, 400);
+      const p = await notion(token, `pages/${need(b.id, "id")}`, "PATCH", { properties: { Name: { title: text(title) } } });
+      return json({ card: card(p) });
+    }
+
+    if (action === "move") {
+      if (!STATUSES.includes(b.status)) return json({ error: "bad_request" }, 400);
+      const p = await notion(token, `pages/${need(b.id, "id")}`, "PATCH", { properties: { Status: { status: { name: b.status } } } });
+      return json({ card: card(p) });
+    }
+
+    if (action === "delete" || action === "restore") {
+      const p = await notion(token, `pages/${need(b.id, "id")}`, "PATCH", { in_trash: action === "delete" });
+      return json({ card: card(p) });
+    }
+
+    // Checklists. `ids` reads several cards' items in one call (at most 10).
+    if (action === "items") {
+      const ids: string[] = Array.isArray(b.ids) ? b.ids.slice(0, 10) : [need(b.id, "id")];
+      const out: Record<string, unknown> = {};
+      for (const id of ids) {
+        try { out[id] = await items(token, need(id, "id")); }
+        catch (e) {
+          if (e instanceof NotionError && e.status === 404) out[id] = { gone: true };
+          else if (e instanceof NotionError && (e.status === 429 || e.status === 401)) throw e;
+          else out[id] = { error: (e as Error).message };
+        }
+      }
+      return json({ items: out });
+    }
+
+    if (action === "add_item") {
+      const t = String(b.text || "").trim();
+      if (!t) return json({ error: "bad_request" }, 400);
+      const res = await notion(token, `blocks/${need(b.id, "id")}/children`, "PATCH", {
+        children: [{ object: "block", type: "to_do", to_do: { rich_text: text(t), checked: false } }],
+      });
+      const blk = res.results[res.results.length - 1];
+      return json({ item: { id: blk.id, text: plain(blk.to_do.rich_text), checked: false } });
+    }
+
+    if (action === "check_item") {
+      await notion(token, `blocks/${need(b.item, "item")}`, "PATCH", { to_do: { checked: !!b.checked } });
+      return json({ ok: true });
+    }
+
+    if (action === "rename_item") {
+      const t = String(b.text || "").trim();
+      if (!t) return json({ error: "bad_request" }, 400);
+      await notion(token, `blocks/${need(b.item, "item")}`, "PATCH", { to_do: { rich_text: text(t) } });
+      return json({ ok: true });
+    }
+
+    if (action === "delete_item") {
+      await notion(token, `blocks/${need(b.item, "item")}`, "DELETE");
+      return json({ ok: true });
+    }
+
+    return json({ error: "unknown_action" }, 400);
+  } catch (e) {
+    // An expired or revoked key: the page shows the paste box again.
+    if (e instanceof NotionError && e.status === 401) return json({ error: "expired_key" });
+    if (e instanceof NotionError && e.status === 429) return json({ error: "rate_limited" }, 429);
+    if (e instanceof NotionError && e.code === "bad_request") return json({ error: e.message }, 400);
+    return json({ error: String((e as Error).message || e) }, 502);
+  }
+});
