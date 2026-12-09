@@ -2313,6 +2313,7 @@
 
     let addingIn = null;       // the column whose add box is open
     let afterDrag = false;     // the click that ends a drag is not a click on the column
+    let wasTyping = false;     // the click that ends typing only finishes it (one click out = done)
     let boardDirty = false;    // a redraw waited for a drag to end
     let quietRender = false;   // redrawing: ignore the focusout this causes
     const itemWriteAt = {};      // when each card's checklist was last changed here
@@ -3062,10 +3063,17 @@
       if (ck) { toggleItem(ck.dataset.of, ck.dataset.check); return; }
       const del = e.target.closest('[data-del]');
       if (del) { deleteCard(del.dataset.del); return; }
-      // A click on an empty spot in a column opens its add box, as + does.
+      // A click on an empty spot in a column opens its add box, as + does,
+      // unless that click is the one that finishes typing a card.
       const col = e.target.closest('.bcol');
-      if (col && !afterDrag && !e.target.closest('.bcard, .badd, .bcol-head, button')) openAdd(col.dataset.status);
+      if (col && !afterDrag && !wasTyping && !e.target.closest('.bcard, .badd, .bcol-head, button')) openAdd(col.dataset.status);
     });
+    // Note at press time whether an add box was being typed in: by the time
+    // the click arrives, leaving the box has already saved and closed it.
+    document.addEventListener('pointerdown', (e) => {
+      const a = document.activeElement;
+      wasTyping = !!(a && a.classList && a.classList.contains('badd') && !e.target.closest('.badd, [data-add]'));
+    }, true);
     boardEl.addEventListener('keydown', (e) => {
       const input = e.target.closest('.badd');
       if (!input) return;
