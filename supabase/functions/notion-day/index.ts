@@ -4,10 +4,11 @@
 //
 // Day tab: Now + Today cards; placing a block sets the card's date to that
 // plain day (no times on Notion cards, her ask 2026-12-06); ✓ marks it Done.
-// Board tab (2026-12-08): every open card, plus add, rename, move between
-// columns, delete (to Notion's trash, so Undo can restore it) and a checklist
-// inside each card. Checklist items are Notion to-do blocks in the card's
-// page, so the Notion app shows the same list when the card is opened.
+// Board tab (2026-12-08): every card in its column, Done included, plus add,
+// rename, move between columns, delete (to Notion's trash, so Undo can
+// restore it) and a checklist inside each card. Checklist items are Notion
+// to-do blocks in the card's page, so the Notion app shows the same list
+// when the card is opened.
 // Tags (2026-12-08): `schema` lists the Tag options with their Notion colors,
 // and `tags` sets a card's tags. Only existing options are offered; new tags
 // are made in Notion.
@@ -159,8 +160,9 @@ Deno.serve(async (req) => {
     }
 
     // ----- Board tab -----
+    // Every card, Done included: her Notion board shows a Done column (2026-12-08).
     if (action === "board") {
-      const cards = await query(token, { property: "Status", status: { does_not_equal: "Done" } });
+      const cards = await query(token, undefined);
       return json({ cards, at: new Date().toISOString() });
     }
 
