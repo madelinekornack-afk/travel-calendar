@@ -437,9 +437,12 @@
     }
     .dcard.selected { box-shadow: 0 0 0 2px var(--ink); }
     .dcard .st { font-size: 10px; font-weight: 600; color: #4E8A5F; text-transform: uppercase; margin-right: 4px; }
-    :is(.dcard, .dblock).c-m { background: #E7EFE9; border-color: #CFDDD3; }
-    :is(.dcard, .dblock).c-ret { background: #F7F0DA; border-color: #E8DDB8; }
-    :is(.dcard, .dblock).c-phil { background: #E3EDF4; border-color: #C9DBE7; }
+    :is(.dcard, .dblock, .bcard).c-grey { background: #F4F1EC; border-color: #E6E0D6; }
+    :is(.dcard, .dblock, .bcard).c-m { background: #E7EFE9; border-color: #CFDDD3; }
+    :is(.dcard, .dblock, .bcard).c-ret { background: #F7F0DA; border-color: #E8DDB8; }
+    :is(.dcard, .dblock, .bcard).c-shop { background: #EFE9F5; border-color: #DCD0E8; }
+    :is(.dcard, .dblock, .bcard).c-wed { background: #F7E8EE; border-color: #EBD2DD; }
+    :is(.dcard, .dblock, .bcard).c-phil { background: #E3EDF4; border-color: #C9DBE7; }
     .day-add { width: 100%; border: 1px dashed var(--line); background: none; border-radius: 8px; padding: 7px; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
     .day-add:hover { border-color: var(--muted); color: var(--ink); }
     .day-note { font-size: 12px; color: var(--ink-soft); line-height: 1.45; margin-top: 10px; }
@@ -486,6 +489,94 @@
     .day-drop-line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ink); z-index: 5; pointer-events: none; }
     body.day-mode .calendar-wrapper, body.day-mode .legend { display: none; }
     .day-phone-nav { display: none; }
+
+    /* ===== Board tab: the Notion board, live, with a checklist in each card.
+       It shares the Day view: the columns replace the card list and the
+       day's timeline docks on the right, so cards drag straight onto a time. */
+    .board-wrap { display: none; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
+    body.board-mode .board-wrap { display: flex; }
+    body.board-mode .day-side { display: none; }
+    body.board-mode .day-main { flex: 0 0 290px; border-left: 1px solid var(--line); padding-left: 10px; }
+    .dock-head { display: none; font-family: var(--serif); font-size: 17px; font-weight: 500; margin: 2px 0 6px; }
+    .dock-head span { color: var(--muted); font-weight: 400; }
+    body.board-mode .dock-head { display: block; }
+    body.board-mode .day-allday { padding-left: 0; }
+    .board-bar { font-size: 12px; color: var(--muted); margin: 2px 0 8px; display: flex; gap: 10px; align-items: baseline; min-height: 18px; line-height: 1.45; }
+    .board-bar.error { color: var(--accent); }
+    .board-bar button { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0; }
+    .board-bar button:hover { color: var(--ink); }
+    .board-bar .notion-key { margin-top: 0; }
+    .board { flex: 1; min-height: 0; display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+    .board.stale .bcol { opacity: .55; }
+    .bcol { flex: 1 0 185px; max-width: 290px; display: flex; flex-direction: column; min-height: 0; border-radius: 10px; background: var(--col-bg, var(--paper-dim)); padding: 6px; }
+    .bcol.over { box-shadow: inset 0 0 0 2px var(--ink); }
+    .bcol-head { display: flex; align-items: center; gap: 6px; padding: 2px 3px 8px; font-size: 12px; }
+    .bcol-head .pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px 1px 7px; border-radius: 999px; background: var(--pill-bg); color: var(--pill-ink); font-weight: 500; }
+    .bcol-head .pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--pill-dot); }
+    .bcol-head .n { color: var(--muted); }
+    .bcol-head .plus { margin-left: auto; border: none; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; border-radius: 4px; }
+    .bcol-head .plus:hover { color: var(--ink); background: rgba(0,0,0,.05); }
+    .bcol-body { flex: 1; overflow-y: auto; min-height: 40px; padding: 1px; }
+    .bcol[data-status="Now"] { --col-bg: #F2F7F2; --pill-bg: #DBEDDB; --pill-ink: #1C3829; --pill-dot: #6C9B7D; }
+    .bcol[data-status="Today"] { --col-bg: #F1F6F9; --pill-bg: #D3E5EF; --pill-ink: #183347; --pill-dot: #5B97BD; }
+    .bcol[data-status="Paused"], .bcol[data-status="Backlog"] { --col-bg: #F5F2EE; --pill-bg: #E3E2E0; --pill-ink: #32302C; --pill-dot: #A39886; }
+    .bcol[data-status="Next"] { --col-bg: #FAF2F5; --pill-bg: #F5E0E9; --pill-ink: #4C2337; --pill-dot: #C14C8A; }
+    .bcol.done-zone { flex: 0 0 110px; background: none; border: 1.5px dashed var(--line); --pill-bg: #E3E2E0; --pill-ink: #32302C; --pill-dot: #A39886; }
+    .bcol.done-zone .hint { margin: 4px 3px; }
+    .bcol.done-zone.over { border-color: var(--ink); box-shadow: none; background: var(--paper-dim); }
+    .bcard {
+      background: #fff; border: 1px solid var(--line); border-radius: 8px; position: relative;
+      padding: 7px 9px; margin-bottom: 6px; font-size: 13px; line-height: 1.35;
+      cursor: grab; user-select: none; -webkit-user-select: none;
+    }
+    .bcard:hover { border-color: var(--muted); }
+    .bcard .bt { padding-right: 14px; word-break: break-word; }
+    .bcard .bmeta { font-size: 11px; color: var(--muted); margin-top: 3px; display: flex; gap: 8px; }
+    .bcard .bmeta:empty { display: none; }
+    .bcard .bmeta .at { color: var(--accent); }
+    .bcard .bx { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border: none; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; opacity: 0; }
+    .bcard:hover .bx { opacity: 1; }
+    .bcard .bx:hover { color: var(--ink); background: rgba(0,0,0,.06); }
+    @media (hover: none) { .bcard .bx { display: none; } }
+    .bcard.tmp { opacity: .6; }
+    .bcard.flash { box-shadow: 0 0 0 2px var(--accent); }
+    .bcard.divider { background: none; border: none; padding: 5px 2px; display: flex; align-items: center; gap: 8px; min-height: 20px; }
+    .bcard.divider .rule { flex: 1; border-top: 2px solid #CFC6B8; }
+    .bcard.divider .bmeta { margin: 0; }
+    .bcard.dragging { opacity: .35; }
+    .checks { list-style: none; margin-top: 5px; }
+    .checks li { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 1.35; padding: 1px 0; }
+    .checks li.on span { text-decoration: line-through; color: var(--muted); }
+    .ck { flex: 0 0 auto; width: 14px; height: 14px; margin-top: 1px; padding: 0; border: 1.5px solid var(--muted); border-radius: 3px; background: #fff; cursor: pointer; color: #fff; font-size: 10px; line-height: 11px; text-align: center; }
+    .ck.on { background: var(--ink-soft); border-color: var(--ink-soft); }
+    .ck.on::after { content: '✓'; }
+    .badd { width: 100%; border: 1px solid var(--muted); border-radius: 8px; padding: 7px 9px; font-size: 13px; font-family: inherit; background: #fff; color: var(--ink); outline: none; margin-bottom: 6px; }
+    /* Card panel: rename, move, and edit the checklist. */
+    .card-panel { max-width: 460px; max-height: 86vh; overflow-y: auto; }
+    .cp-title { width: 100%; border: none; border-bottom: 1px solid transparent; background: none; font-family: var(--serif); font-size: 21px; font-weight: 500; color: var(--ink); padding: 2px 0; outline: none; }
+    .cp-title:focus { border-bottom-color: var(--line); }
+    .cp-meta { font-size: 12px; color: var(--muted); margin: 4px 0 12px; }
+    .cp-meta a { color: var(--ink-soft); }
+    .cp-status { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 14px; }
+    .cp-status button { border: 1px solid var(--line); background: #fff; color: var(--ink-soft); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+    .cp-status button.on { border-color: var(--ink); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+    .cp-label { font-size: 11px; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+    .cp-items { margin-bottom: 6px; }
+    .cp-item { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+    .cp-item .ck { width: 16px; height: 16px; margin: 0; font-size: 11px; line-height: 13px; }
+    .cp-item input { flex: 1; min-width: 0; border: none; border-bottom: 1px solid transparent; background: none; font-size: 14px; font-family: inherit; color: var(--ink); padding: 3px 0; outline: none; }
+    .cp-item input:focus { border-bottom-color: var(--line); }
+    .cp-item.on input { text-decoration: line-through; color: var(--muted); }
+    .cp-item .del { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 15px; width: 22px; }
+    .cp-item .del:hover { color: var(--ink); }
+    .cp-new { width: 100%; border: 1px dashed var(--line); border-radius: 6px; background: #fff; padding: 6px 8px; font-size: 14px; font-family: inherit; color: var(--ink); outline: none; }
+    .cp-new:focus { border-style: solid; border-color: var(--muted); }
+    .cp-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
+    .cp-foot .btn-danger, .cp-foot .btn-primary { padding: 6px 12px; font-size: 13px; }
+    /* A short message at the bottom of the screen, with Undo when it helps. */
+    .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: var(--paper); padding: 9px 14px; border-radius: 8px; font-size: 13px; display: flex; gap: 14px; align-items: center; z-index: 2000; box-shadow: 0 6px 16px rgba(0,0,0,.18); max-width: 90vw; }
+    .toast[hidden] { display: none; }
+    .toast button { background: none; border: none; color: #F2C6B8; font-weight: 600; cursor: pointer; font-size: 13px; padding: 0; }
 
     /* ===== Goals (Personal tab) ===== */
     .goals { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; padding-bottom: 12px; flex-shrink: 0; }
@@ -650,6 +741,16 @@
       .day-phone-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
       .day-phone-nav strong { font-family: var(--serif); font-size: 20px; font-weight: 500; }
       .day-phone-nav button { border: 1px solid var(--line); background: none; border-radius: 6px; padding: 4px 10px; color: var(--ink-soft); font-size: 13px; }
+      .tabs button { padding: 5px 10px; }
+      /* Board on a phone: columns scroll sideways, the page scrolls down,
+         and the timeline stays on the Day tab. Long-press a card to drag it. */
+      body.board-mode .day-main { display: none; }
+      .board-wrap { display: none; }
+      body.board-mode .board-wrap { display: block; }
+      .board { overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 12px; align-items: flex-start; }
+      .bcol { flex: 0 0 82vw; max-width: none; scroll-snap-align: start; }
+      .bcol-body { overflow: visible; }
+      .bcol.done-zone { flex: 0 0 40vw; }
       .goal-bal { font-size: 20px; }
       .day-marks { gap: 1px; margin-left: 2px; }
       .log-icon { font-size: 11px; }
@@ -674,6 +775,7 @@
       <div class="tabs" role="tablist">
         <button role="tab" data-calendar="personal" onclick="switchCalendar('personal')">Personal</button>
         <button role="tab" data-calendar="maxinomics" onclick="switchCalendar('maxinomics')">Maxinomics</button>
+        <button role="tab" data-calendar="board" onclick="switchCalendar('board')">Board</button>
         <button role="tab" data-calendar="day" onclick="switchCalendar('day')">Day</button>
       </div>
       <div class="header-right">
@@ -695,6 +797,10 @@
     </div>
     <div class="legend" id="legend"></div>
     <div class="day-view" id="dayView" hidden>
+      <div class="board-wrap">
+        <div class="board-bar" id="boardBar"></div>
+        <div class="board" id="board"></div>
+      </div>
       <div class="day-side">
         <div class="day-phone-nav">
           <button onclick="previousMonth()" aria-label="Previous day">←</button>
@@ -708,6 +814,7 @@
         <div class="day-note" id="dayNote"></div>
       </div>
       <div class="day-main">
+        <div class="dock-head" id="dockHead"></div>
         <div class="day-allday" id="dayAllDay"></div>
         <div class="day-scroll" id="dayScroll"><div class="day-timeline" id="dayTimeline"></div></div>
       </div>
@@ -771,6 +878,13 @@
     </div>
   </div>
 
+  <!-- Board card: rename, move, checklist -->
+  <div id="cardModal" class="modal">
+    <div class="modal-content card-panel" id="cardPanel"></div>
+  </div>
+
+  <div class="toast" id="toast" hidden><span id="toastText"></span><button id="toastUndo" type="button">Undo</button></div>
+
   <script type="module">
     import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.38.0/+esm';
 
@@ -816,18 +930,22 @@
     // tab; otherwise the page reopens on the tab used last.
     // The Day tab is a view, not a calendar: entries keep a real calendar
     // ('personal' or 'maxinomics') and Day plans one date across both.
+    // The Board tab is the Day view with the whole Notion board in place of
+    // the Now + Today list, so boardMode always comes with dayMode.
     const CALENDARS = ['personal', 'maxinomics'];
+    const VIEWS = ['day', 'board'];
     const TAB_STORAGE = 'calendarTab';
     const startTab = (() => {
       const fromHash = location.hash.slice(1);
-      if (CALENDARS.includes(fromHash) || fromHash === 'day') return fromHash;
+      if (CALENDARS.includes(fromHash) || VIEWS.includes(fromHash)) return fromHash;
       try {
         const saved = localStorage.getItem(TAB_STORAGE);
-        if (CALENDARS.includes(saved) || saved === 'day') return saved;
+        if (CALENDARS.includes(saved) || VIEWS.includes(saved)) return saved;
       } catch {}
       return 'personal';
     })();
-    let dayMode = startTab === 'day';
+    let dayMode = VIEWS.includes(startTab);
+    let boardMode = startTab === 'board';
     let activeCalendar = dayMode ? 'personal' : startTab;
 
     // Each tab has its own colors, and each color says what kind of entry
@@ -1255,24 +1373,28 @@
 
     function markActiveTab() {
       document.querySelectorAll('.tabs button').forEach(b => {
-        const on = dayMode ? b.dataset.calendar === 'day' : b.dataset.calendar === activeCalendar;
+        const on = dayMode ? b.dataset.calendar === (boardMode ? 'board' : 'day') : b.dataset.calendar === activeCalendar;
         b.classList.toggle('active', on);
         b.setAttribute('aria-selected', on);
       });
     }
 
     window.switchCalendar = async (calendar) => {
-      if (calendar === 'day') {
-        if (dayMode) return;
+      if (VIEWS.includes(calendar)) {
+        const wantBoard = calendar === 'board';
+        if (dayMode && boardMode === wantBoard) return;
+        const wasOpen = dayMode;
         dayMode = true;
-        try { localStorage.setItem(TAB_STORAGE, 'day'); } catch {}
-        history.replaceState(null, '', '#day');
+        boardMode = wantBoard;
+        try { localStorage.setItem(TAB_STORAGE, calendar); } catch {}
+        history.replaceState(null, '', '#' + calendar);
         markActiveTab();
-        openDayView();
+        if (wasOpen) { document.body.classList.toggle('board-mode', boardMode); renderDay(); }
+        else openDayView();
         return;
       }
       if (calendar === activeCalendar && !dayMode) return;
-      if (dayMode) { dayMode = false; closeDayView(); }
+      if (dayMode) { dayMode = false; boardMode = false; closeDayView(); }
       activeCalendar = calendar;
       try { localStorage.setItem(TAB_STORAGE, calendar); } catch {}
       history.replaceState(null, '', '#' + calendar);
@@ -1721,10 +1843,11 @@
 
 
     // ===== Day tab =====
-    // Cards come from the Notion board (Now + Today) through the notion-day
-    // edge function, which holds the Notion key. Blocks placed on the
-    // timeline live in day_blocks; placing one also writes its time to the
-    // card's date in Notion, and ✓ marks the card Done there.
+    // Cards come from the Notion board through the notion-day edge function,
+    // which holds the Notion key (its code is in supabase/functions/notion-day).
+    // The Day tab lists Now + Today; the Board tab below shows every column.
+    // Blocks placed on the timeline live in day_blocks; placing one also sets
+    // the card's date in Notion to that day, and ✓ marks the card Done there.
     const DAY_START = 6 * 60, DAY_END = 24 * 60, HOUR_PX = 56, SNAP = 15, DEFAULT_LEN = 30;
     let dayDate = toLocalDateStr(new Date());
     let notionCards = [];
@@ -1757,10 +1880,11 @@
       return { start, end: end > start ? end : start + 60 };
     }
 
+    const NOTION_FN = 'notion-day';
     async function callNotion(body) {
       const key = localStorage.getItem(TRIP_KEY_STORAGE);
       if (!key) throw new Error('no passphrase');
-      const r = await fetch(`${SUPABASE_URL}/functions/v1/notion-day`, {
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/${NOTION_FN}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY,
                    Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'x-trip-key': key },
@@ -1769,24 +1893,71 @@
       return r.json();
     }
 
-    window.refreshNotion = async () => {
-      notionState = 'loading';
-      renderDaySide();
-      try {
-        const res = await callNotion({ action: 'list' });
-        if (res.error === 'no_token') notionState = 'no_token';
-        else if (res.error) { notionState = 'error'; console.error('Notion:', res.error); }
-        else { notionCards = res.cards || []; notionState = 'ok'; syncBlockNames(); }
-      } catch (e) {
-        notionState = 'error';
-        console.error('Notion:', e);
-      }
-      renderDaySide();
-    };
+    // ----- Notion cards, shared by the Day and Board tabs -----
+    // One read loads every open card. The Day tab shows Now + Today; the Board
+    // shows all of them. While either tab is open, the cards reload every 15
+    // seconds, when the page gets focus, and when the tab opens, so a change
+    // made in the Notion app shows up here within 15 seconds.
+    // The last loaded board is kept in this browser, so it shows at once and
+    // stays readable (greyed) when Notion does not answer.
+    const BOARD_CACHE = 'notionBoardCache';
+    let boardCards = [];
+    let boardAt = null;          // when the cards last loaded from Notion
+    let boardItems = {};         // { cardId: { edited, items: [{id, text, checked}], other } }
+    let writesInFlight = 0;
+    let lastWriteEnd = 0;
+    let boardLoading = null;
+    try {
+      const c = JSON.parse(localStorage.getItem(BOARD_CACHE) || 'null');
+      if (c && Array.isArray(c.cards)) { boardCards = c.cards; boardAt = c.at; boardItems = c.items || {}; }
+    } catch {}
+    const isOpenStatus = s => s === 'Now' || s === 'Today';
+    const deriveDayCards = () => { notionCards = boardCards.filter(c => isOpenStatus(c.status)); };
+    deriveDayCards();
+
+    function saveBoardCache() {
+      try { localStorage.setItem(BOARD_CACHE, JSON.stringify({ at: boardAt, cards: boardCards, items: boardItems })); } catch {}
+    }
+
+    window.refreshNotion = () => refreshBoard();
+    async function refreshBoard() {
+      if (boardLoading) return boardLoading;
+      boardLoading = (async () => {
+        const started = Date.now();
+        if (!boardCards.length && notionState !== 'ok') { notionState = 'loading'; renderDaySide(); renderBoard(); }
+        try {
+          const res = await callNotion({ action: 'board' });
+          if (res.error === 'no_token') notionState = 'no_token';
+          else if (res.error === 'expired_key') notionState = 'expired';
+          else if (res.error || !Array.isArray(res.cards)) { notionState = 'error'; console.error('Notion:', res.error); }
+          // A change made here while this read was running may not be in it
+          // yet: keep what the screen shows and read again in a moment.
+          else if (writesInFlight || started < lastWriteEnd + 1500) { setTimeout(refreshBoard, 2500); return; }
+          else {
+            boardCards = res.cards;
+            boardAt = Date.now();
+            notionState = 'ok';
+            deriveDayCards();
+            saveBoardCache();
+            queueItems();
+            syncBlockNames();
+          }
+        } catch (e) {
+          notionState = 'error';
+          console.error('Notion:', e);
+        } finally {
+          boardLoading = null;
+        }
+        renderDaySide();
+        renderBoard();
+        renderCardPanel();
+      })();
+      return boardLoading;
+    }
 
     // A card renamed or re-tagged in Notion renames or recolors its block here too.
     function syncBlockNames() {
-      const byId = new Map(notionCards.map(c => [c.id, c]));
+      const byId = new Map(boardCards.map(c => [c.id, c]));
       let changed = false;
       dayBlocks.forEach(b => {
         const c = b.notion_id && byId.get(b.notion_id);
@@ -1801,13 +1972,14 @@
       if (changed) renderDay();
     }
 
-    // Pick up Notion edits when you come back to the page, and every 2 minutes.
-    window.addEventListener('focus', () => { if (dayMode && !dd) refreshNotion(); });
-    setInterval(() => { if (dayMode && !dd && !document.hidden) refreshNotion(); }, 120000);
+    // Pick up Notion edits when you come back to the page, and every 15 seconds.
+    window.addEventListener('focus', () => { if (dayMode && !dd) refreshBoard(); });
+    document.addEventListener('visibilitychange', () => { if (dayMode && !dd && !document.hidden) refreshBoard(); });
+    setInterval(() => { if (dayMode && !dd && !document.hidden) refreshBoard(); }, 15000);
 
     window.saveNotionKey = async (e) => {
       e.preventDefault();
-      const input = document.getElementById('notionKeyInput');
+      const input = e.target.querySelector('input');
       const token = input.value.trim();
       if (!token) return;
       input.disabled = true;
@@ -1815,12 +1987,20 @@
         const res = await callNotion({ action: 'set_token', token });
         if (res.error) throw new Error(res.error);
         input.value = '';
-        await refreshNotion();
+        notionState = 'loading';
+        await refreshBoard();
       } catch (err) {
         input.disabled = false;
         showMessage(err.message, 'error');
       }
     };
+
+    // The paste box, for a first connection or an expired key.
+    const NOTION_KEY_FORM = `<form class="notion-key" onsubmit="saveNotionKey(event)"><input type="password" placeholder="ntn_…" autocomplete="off"><button type="submit">Connect</button></form>`;
+    const notionKeyNote = () => notionState === 'expired'
+      ? `Your Notion key expired. Make a new personal access token in Notion and paste it here. ${NOTION_KEY_FORM}`
+      : `Notion is not connected yet. Paste your Notion key here once. It is kept on the server, not on this page. ${NOTION_KEY_FORM}`;
+    const fmtClock = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(' ', '').toLowerCase();
 
     async function loadDay() {
       const db = getWriteClient();
@@ -1845,10 +2025,11 @@
 
     function openDayView() {
       document.body.classList.add('day-mode');
+      document.body.classList.toggle('board-mode', boardMode);
       document.getElementById('dayView').hidden = false;
       renderDay();
       loadDay();
-      refreshNotion();
+      refreshBoard();
       const now = new Date();
       const scrollTo = Math.max(DAY_START, now.getHours() * 60 - 60);
       const sc = document.getElementById('dayScroll');
@@ -1856,14 +2037,15 @@
     }
 
     function closeDayView() {
-      document.body.classList.remove('day-mode');
+      document.body.classList.remove('day-mode', 'board-mode');
       document.getElementById('dayView').hidden = true;
     }
 
     function renderDayTitle() {
       const d = new Date(dayDate + 'T12:00:00');
-      document.getElementById('monthTitle').innerHTML =
-        `${d.toLocaleDateString('en-US', { weekday: 'long' })} <span class="year">${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>`;
+      const dayHtml = `${d.toLocaleDateString('en-US', { weekday: 'long' })} <span class="year">${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>`;
+      document.getElementById('monthTitle').innerHTML = boardMode ? 'Board' : dayHtml;
+      document.getElementById('dockHead').innerHTML = dayHtml;
       document.getElementById('dayPhoneTitle').textContent = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     }
 
@@ -1877,9 +2059,8 @@
       note.className = 'day-note' + (notionState === 'error' ? ' error' : '');
       note.innerHTML =
         notionState === 'loading' ? 'Loading Notion…'
-        : notionState === 'no_token' ? `Notion is not connected yet. Paste your Notion key here once. It is kept on the server, not on this page.
-            <form class="notion-key" onsubmit="saveNotionKey(event)"><input type="password" id="notionKeyInput" placeholder="ntn_…" autocomplete="off"><button type="submit">Connect</button></form>`
-        : notionState === 'error' ? 'Could not read Notion. Try ↻ Refresh.'
+        : notionState === 'no_token' || notionState === 'expired' ? notionKeyNote()
+        : notionState === 'error' ? (boardAt ? `Notion is not answering. Showing cards from ${fmtClock(boardAt)}.` : 'Could not read Notion. Try ↻ Refresh.')
         : cards.length ? 'Drag a card onto a time, or tap it and then tap a time. To add something else, drag down on an empty spot.'
         : notionCards.length ? 'Everything is on the timeline.' : 'Nothing in Now or Today on your Notion board.';
     }
@@ -1888,6 +2069,7 @@
       if (!dayMode) return;
       renderDayTitle();
       renderDaySide();
+      renderBoard();
 
       const allDay = [], timed = [];
       dayTrips.forEach(t => {
@@ -1973,15 +2155,26 @@
       }
     }
 
+    // Writes from the timeline. Her rule: no open card ever gets a past date,
+    // so a block on an earlier day stays in the calendar and leaves Notion alone.
     function notionSync(body) {
       if (notionState !== 'ok') return;
-      callNotion(body).then(r => { if (r.error) console.error('Notion write:', r.error); })
-        .catch(e => console.error('Notion write:', e));
+      if ((body.action === 'schedule' || body.action === 'unschedule') && body.day < toLocalDateStr(new Date())) return;
+      writesInFlight++;
+      callNotion(body)
+        .then(r => { if (r.error) { console.error('Notion write:', r.error); showMessage('Notion did not save that change. Try again.', 'error'); } })
+        .catch(e => { console.error('Notion write:', e); showMessage('Notion did not save that change. Try again.', 'error'); })
+        .finally(() => { writesInFlight--; lastWriteEnd = Date.now(); });
     }
 
     async function placeCard(cardId, startMin) {
-      const card = notionCards.find(c => c.id === cardId);
+      const card = boardCards.find(c => c.id === cardId);
       if (!card) return;
+      // A card from Next, Paused or Backlog placed on today's timeline moves to Today.
+      const toToday = !isOpenStatus(card.status) && dayDate === toLocalDateStr(new Date());
+      if (toToday) card.status = 'Today';
+      if (dayDate >= toLocalDateStr(new Date())) card.date = dayDate;   // what Notion gets below
+      deriveDayCards();
       const start = clampStart(snap(startMin), DEFAULT_LEN);
       const row = { day: dayDate, notion_id: card.id, title: card.title, color: cardColor(card.title, card.tags),
                     start_min: start, end_min: start + DEFAULT_LEN };
@@ -1991,7 +2184,7 @@
       renderDay();
       const data = await writeBlock(db => db.from('day_blocks').insert(row).select(), 'place it');
       if (data) { Object.assign(temp, data[0]); renderDay(); }
-      notionSync({ action: 'schedule', id: card.id, day: dayDate, start_min: row.start_min, end_min: row.end_min });
+      notionSync({ action: 'schedule', id: card.id, day: dayDate, ...(toToday ? { status: 'Today' } : {}) });
     }
 
     async function updateBlock(b, change) {
@@ -2050,6 +2243,460 @@
       if (data) { Object.assign(temp, data[0]); renderDay(); }
     };
 
+    // ===== Board tab =====
+    // Columns in the order of her Notion board. Done is a drop zone, not a column.
+    const BOARD_COLUMNS = ['Now', 'Today', 'Paused', 'Next', 'Backlog'];
+    const colRank = c => { const i = BOARD_COLUMNS.indexOf(c.status); return i < 0 ? 99 : i; };
+    const isTmp = id => String(id).startsWith('tmp-');
+    const isDivider = c => /^[\s—–\-_~·.]{3,}$/.test(c.title || '');
+    const shortTitle = t => (t || 'Untitled').length > 40 ? t.slice(0, 38) + '…' : (t || 'Untitled');
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const fmtCardDate = d => d ? new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+    // Card colors follow the Notion board's color rules, first match wins.
+    function boardColor(c) {
+      const t = (c.title || '').toLowerCase(), tags = c.tags || [];
+      if (tags.includes('Ask Phil') || t.includes('ask phil')) return 'c-phil';
+      if (c.status === 'Paused' || c.status === 'Backlog') return 'c-grey';
+      if (t.includes('m -') || tags.includes('Maxinomics')) return 'c-m';
+      if (t.includes('wedding - shop')) return 'c-shop';
+      if (t.includes('wedding')) return 'c-wed';
+      if (t.includes('return')) return 'c-ret';
+      return '';
+    }
+
+    let addingIn = null;       // the column whose add box is open
+    let boardDirty = false;    // a redraw waited for a drag to end
+    let quietRender = false;   // redrawing: ignore the focusout this causes
+    const offBoard = new Map();  // cards just marked Done or deleted, kept for Undo
+    const itemWriteAt = {};      // when each card's checklist was last changed here
+
+    function renderBoard() {
+      if (!boardMode) return;
+      if (dd) { boardDirty = true; return; }
+      const board = document.getElementById('board');
+      // Keep what is being typed and where each column is scrolled.
+      const a = document.activeElement;
+      const typing = a && a.classList.contains('badd') ? { value: a.value, start: a.selectionStart } : null;
+      const scrolls = {};
+      board.querySelectorAll('.bcol-body').forEach(b => { scrolls[b.parentNode.dataset.status] = b.scrollTop; });
+      const left = board.scrollLeft;
+
+      const placed = new Map(dayBlocks.filter(b => b.notion_id).map(b => [b.notion_id, b]));
+      const cols = Object.fromEntries(BOARD_COLUMNS.map(s => [s, []]));
+      boardCards.forEach(c => { if (cols[c.status]) cols[c.status].push(c); });
+      board.classList.toggle('stale', notionState === 'error' && boardCards.length > 0);
+      quietRender = true;
+      board.innerHTML = BOARD_COLUMNS.map(s => `
+        <div class="bcol" data-status="${s}">
+          <div class="bcol-head"><span class="pill">${s}</span><span class="n">${cols[s].filter(c => !isDivider(c)).length || ''}</span>
+            <button class="plus" data-add="${s}" title="Add a card to ${s}">+</button></div>
+          <div class="bcol-body">${cols[s].map(c => cardHtml(c, placed.get(c.id))).join('')}${addingIn === s
+            ? `<input class="badd" data-col="${s}" placeholder="Name, then Enter" maxlength="300" enterkeyhint="done">` : ''}</div>
+        </div>`).join('') + `
+        <div class="bcol done-zone" data-status="Done">
+          <div class="bcol-head"><span class="pill">Done</span></div>
+          <div class="hint">Drop a card here when it is done.</div>
+        </div>`;
+      quietRender = false;
+      board.scrollLeft = left;
+      board.querySelectorAll('.bcol-body').forEach(b => { b.scrollTop = scrolls[b.parentNode.dataset.status] || 0; });
+      const input = board.querySelector('.badd');
+      if (input && typing) {
+        input.value = typing.value;
+        input.focus({ preventScroll: true });
+        try { input.setSelectionRange(typing.start, typing.start); } catch {}
+      }
+      renderBoardBar();
+    }
+
+    function cardHtml(c, block) {
+      const tmp = isTmp(c.id);
+      const attrs = tmp ? '' : `data-card="${c.id}"`;
+      const date = fmtCardDate(c.date);
+      if (isDivider(c))
+        return `<div class="bcard divider${tmp ? ' tmp' : ''}" ${attrs} title="Divider"><span class="rule"></span><span class="bmeta">${date}</span></div>`;
+      const list = boardItems[c.id]?.items || [];
+      const done = list.filter(i => i.checked).length;
+      const at = block ? `<span class="at" title="On the timeline">${fmtMin(block.start_min)}</span>` : '';
+      return `
+        <div class="bcard ${boardColor(c)}${tmp ? ' tmp' : ''}" ${attrs}>
+          <div class="bt">${escapeHtml(c.title || 'Untitled')}</div>
+          <div class="bmeta">${date ? `<span>${date}</span>` : ''}${list.length ? `<span>${done}/${list.length} done</span>` : ''}${at}</div>
+          ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${escapeHtml(i.text)}</span></li>`).join('')}</ul>` : ''}
+          ${tmp ? '' : `<button class="bx" data-del="${c.id}" title="Delete card">×</button>`}
+        </div>`;
+    }
+
+    function renderBoardBar() {
+      const bar = document.getElementById('boardBar');
+      if (bar.contains(document.activeElement)) return;   // she is pasting a key
+      let html, err = false;
+      if (notionState === 'no_token' || notionState === 'expired') { html = notionKeyNote(); err = notionState === 'expired'; }
+      else if (notionState === 'error') {
+        err = true;
+        html = (boardAt ? `Notion is not answering. Showing cards from ${fmtClock(boardAt)}. Changes are paused.` : 'Could not read Notion.')
+          + ' <button onclick="refreshNotion()">↻ Try again</button>';
+      }
+      else if (!boardAt) html = 'Loading Notion…';
+      else {
+        html = `<span>Live from Notion · ${fmtClock(boardAt)}</span><button onclick="refreshNotion()" title="Reload from Notion">↻</button>
+          <span>${isMobile ? 'Tap a card to open it. Long-press to drag it.' : 'Click a card to open its checklist. Drag it to a column, Done, or a time.'}</span>`;
+        // The key "Calendar Day tab" expires 2027-12-05: warn two weeks ahead.
+        if (toLocalDateStr(new Date()) >= '2027-11-21')
+          html += `<span class="error">Your Notion key expires Dec 5, 2027. Make a new personal access token and paste it here. ${NOTION_KEY_FORM}</span>`;
+      }
+      bar.className = 'board-bar' + (err ? ' error' : '');
+      bar.innerHTML = html;
+    }
+
+    // ----- Writes: the screen changes at once, then Notion. A failed write
+    // puts the screen back, says so, and reloads the board.
+    function notionReady() {
+      if (notionState === 'ok') return true;
+      showMessage(notionState === 'error' ? 'Notion is not answering, so changes are paused. Try again in a minute.'
+        : notionState === 'loading' ? 'Still loading Notion. Try again in a second.' : 'Connect Notion first.', 'error');
+      return false;
+    }
+
+    async function boardWrite(body, label, revert) {
+      writesInFlight++;
+      try {
+        const r = await callNotion(body);
+        if (r.error === 'expired_key') { notionState = 'expired'; throw new Error('your Notion key expired'); }
+        if (r.error) throw new Error(r.error);
+        return r;
+      } catch (e) {
+        console.error('Notion write:', e);
+        if (revert) revert();
+        showMessage(`Could not ${label} in Notion: ${e.message}`, 'error');
+        setTimeout(refreshBoard, 0);
+        return null;
+      } finally {
+        writesInFlight--;
+        lastWriteEnd = Date.now();
+      }
+    }
+
+    function redrawCards() {
+      deriveDayCards();
+      saveBoardCache();
+      renderBoard();
+      renderDaySide();
+      renderCardPanel();
+    }
+
+    function setLocalStatus(id, status) {
+      const c = boardCards.find(x => x.id === id) || offBoard.get(id);
+      if (!c) return;
+      c.status = status;
+      if (status === 'Done') { boardCards = boardCards.filter(x => x !== c); offBoard.set(id, c); }
+      else if (!boardCards.includes(c)) {
+        boardCards.push(c);
+        offBoard.delete(id);
+        boardCards.sort((a, b) => (a.date || '~').localeCompare(b.date || '~'));   // stable: same-date order stays
+      }
+      redrawCards();
+    }
+
+    function moveCard(id, status) {
+      const c = boardCards.find(x => x.id === id) || offBoard.get(id);
+      if (!c || c.status === status || isTmp(id) || !notionReady()) { renderBoard(); return; }
+      const from = c.status;
+      setLocalStatus(id, status);
+      // Done on the board also ticks its block on the timeline.
+      const blocks = status === 'Done' ? dayBlocks.filter(b => b.notion_id === id && !b.done) : [];
+      blocks.forEach(b => updateBlock(b, { done: true }));
+      boardWrite({ action: 'move', id, status }, 'move it', () => setLocalStatus(id, from)).then(r => {
+        if (r && status === 'Done') showToast(`Done: ${shortTitle(c.title)}`, () => {
+          moveCard(id, from);
+          blocks.forEach(b => updateBlock(b, { done: false }));
+        });
+      });
+    }
+
+    async function createCard(status, title) {
+      if (!notionReady()) return;
+      const temp = { id: 'tmp-' + Date.now(), title, status, date: null, tags: [] };
+      boardCards.push(temp);   // no date, so it sits at the end of its column, as in Notion
+      renderBoard();
+      const r = await boardWrite({ action: 'create', status, title }, 'add it',
+        () => { boardCards = boardCards.filter(x => x !== temp); renderBoard(); });
+      if (r && r.card) { Object.assign(temp, r.card); redrawCards(); }
+    }
+
+    async function renameCard(id, title) {
+      const c = boardCards.find(x => x.id === id) || offBoard.get(id);
+      title = (title || '').trim();
+      if (!c || !title || title === c.title || !notionReady()) return;
+      const old = c.title;
+      c.title = title;
+      redrawCards();
+      syncBlockNames();
+      await boardWrite({ action: 'rename', id, title }, 'rename it', () => { c.title = old; redrawCards(); syncBlockNames(); });
+    }
+
+    async function deleteCard(id) {
+      const c = boardCards.find(x => x.id === id);
+      if (!c || isTmp(id) || !notionReady()) return;
+      if (panelCard === id) closeCardPanel();
+      const at = boardCards.indexOf(c);
+      boardCards.splice(at, 1);
+      redrawCards();
+      const putBack = () => { if (!boardCards.includes(c)) { boardCards.splice(Math.min(at, boardCards.length), 0, c); redrawCards(); } };
+      const r = await boardWrite({ action: 'delete', id }, 'delete it', putBack);
+      // Delete moves the page to Notion's trash, so Undo can bring it back.
+      if (r) showToast(`Deleted: ${shortTitle(c.title)}`, async () => {
+        putBack();
+        await boardWrite({ action: 'restore', id }, 'bring it back', () => { boardCards = boardCards.filter(x => x !== c); redrawCards(); });
+      });
+    }
+
+    // ----- Checklists: the to-do blocks inside each card's Notion page -----
+    // Reading them costs one Notion call per card, so they are read only for
+    // cards that changed since the last read (Notion's edit time), plus cards
+    // edited in the last 2.5 minutes (Notion rounds edit times to the minute).
+    let itemQueue = [];
+    let itemsBusy = false;
+    function queueItems() {
+      const live = new Set(boardCards.map(c => c.id));
+      Object.keys(boardItems).forEach(id => { if (!live.has(id)) delete boardItems[id]; });
+      const recent = Date.now() - 150000;
+      const want = boardCards
+        .filter(c => !isTmp(c.id) && !isDivider(c))
+        .filter(c => { const k = boardItems[c.id]; return !k || k.edited !== c.edited || Date.parse(c.edited) > recent; })
+        .sort((a, b) => colRank(a) - colRank(b))
+        .map(c => c.id);
+      const first = panelCard && want.includes(panelCard) ? [panelCard] : [];
+      itemQueue = [...new Set([...first, ...want, ...itemQueue.filter(id => live.has(id))])];
+      pumpItems();
+    }
+
+    async function pumpItems() {
+      if (itemsBusy) return;
+      itemsBusy = true;
+      try {
+        while (itemQueue.length && notionState === 'ok') {
+          const ids = itemQueue.splice(0, 5);
+          const edited = Object.fromEntries(ids.map(id => [id, boardCards.find(c => c.id === id)?.edited]));
+          const started = Date.now();
+          let res;
+          try { res = await callNotion({ action: 'items', ids }); } catch { res = { error: 'network' }; }
+          if (res.error || !res.items) {
+            itemQueue.unshift(...ids);
+            if (res.error !== 'rate_limited') break;   // try again on the next refresh
+            await sleep(8000);
+            continue;
+          }
+          let changed = false;
+          for (const id of ids) {
+            const r = res.items[id];
+            if (!r || r.error || r.gone) continue;
+            // A checklist change made here after this read began wins; the
+            // card's new edit time brings a fresh read on the next refresh.
+            if (started < (itemWriteAt[id] || 0) + 1500) continue;
+            boardItems[id] = { edited: edited[id], items: r.items, other: r.other };
+            changed = true;
+          }
+          if (changed) { saveBoardCache(); renderBoard(); renderCardPanel(); }
+          await sleep(350);
+        }
+      } finally {
+        itemsBusy = false;
+      }
+    }
+
+    function findItem(cardId, itemId) {
+      return (boardItems[cardId]?.items || []).find(i => i.id === itemId);
+    }
+    function itemsChanged(cardId) {
+      itemWriteAt[cardId] = Date.now();
+      saveBoardCache();
+      renderBoard();
+      renderCardPanel();
+    }
+
+    async function toggleItem(cardId, itemId) {
+      const it = findItem(cardId, itemId);
+      if (!it || isTmp(itemId) || !notionReady()) return;
+      it.checked = !it.checked;
+      itemsChanged(cardId);
+      await boardWrite({ action: 'check_item', item: itemId, checked: it.checked }, 'check it',
+        () => { it.checked = !it.checked; itemsChanged(cardId); });
+      itemWriteAt[cardId] = Date.now();
+    }
+
+    async function addItem(cardId, text) {
+      if (!notionReady()) return;
+      const box = boardItems[cardId] || (boardItems[cardId] = { edited: null, items: [], other: 0 });
+      const temp = { id: 'tmp-' + Date.now(), text, checked: false };
+      box.items.push(temp);
+      itemsChanged(cardId);
+      const r = await boardWrite({ action: 'add_item', id: cardId, text }, 'add the item',
+        () => { box.items = box.items.filter(i => i !== temp); itemsChanged(cardId); });
+      if (r && r.item) { temp.id = r.item.id; itemsChanged(cardId); }
+    }
+
+    async function renameItem(cardId, itemId, text) {
+      const it = findItem(cardId, itemId);
+      if (!it || isTmp(itemId) || it.text === text || !notionReady()) return;
+      const old = it.text;
+      it.text = text;
+      itemsChanged(cardId);
+      await boardWrite({ action: 'rename_item', item: itemId, text }, 'rename the item', () => { it.text = old; itemsChanged(cardId); });
+      itemWriteAt[cardId] = Date.now();
+    }
+
+    async function deleteItem(cardId, itemId) {
+      const box = boardItems[cardId];
+      const it = findItem(cardId, itemId);
+      if (!box || !it || isTmp(itemId) || !notionReady()) return;
+      const at = box.items.indexOf(it);
+      box.items.splice(at, 1);
+      itemsChanged(cardId);
+      await boardWrite({ action: 'delete_item', item: itemId }, 'remove the item',
+        () => { box.items.splice(at, 0, it); itemsChanged(cardId); });
+      itemWriteAt[cardId] = Date.now();
+    }
+
+    // ----- Card panel: tap a card to rename it, move it, or edit its checklist.
+    let panelCard = null;
+    const panelEl = document.getElementById('cardPanel');
+    function openCardPanel(id) {
+      if (!boardCards.find(c => c.id === id)) return;
+      panelCard = id;
+      document.getElementById('cardModal').classList.add('active');
+      renderCardPanel();
+      // Read this card's checklist now, ahead of the others.
+      itemQueue = [id, ...itemQueue.filter(x => x !== id)];
+      pumpItems();
+    }
+    function closeCardPanel() {
+      if (!panelCard) return;
+      const a = document.activeElement;
+      if (a && panelEl.contains(a)) a.blur();   // saves an edit in progress
+      panelCard = null;
+      document.getElementById('cardModal').classList.remove('active');
+    }
+    function renderCardPanel() {
+      if (!panelCard) return;
+      const c = boardCards.find(x => x.id === panelCard) || offBoard.get(panelCard);
+      if (!c) { closeCardPanel(); showMessage('That card was deleted in Notion.', 'error'); return; }
+      // Redraw without losing what is being typed.
+      const a = document.activeElement;
+      const keep = a && panelEl.contains(a) && a.tagName === 'INPUT'
+        ? { sel: a.id ? '#' + a.id : `[data-item="${a.closest('[data-item]')?.dataset.item}"] input`,
+            value: a.value, start: a.selectionStart, end: a.selectionEnd } : null;
+      const it = boardItems[c.id];
+      quietRender = true;
+      panelEl.innerHTML = `
+        <input class="cp-title" id="cpTitle" value="${escapeHtml(c.title)}" maxlength="300" aria-label="Card name">
+        <div class="cp-meta">${c.date ? fmtCardDate(c.date) + ' · ' : ''}<a href="${escapeHtml(c.url || '#')}" target="_blank" rel="noopener">Open in Notion</a></div>
+        <div class="cp-status">${[...BOARD_COLUMNS, 'Done'].map(s =>
+          `<button type="button" data-status="${s}" class="${c.status === s ? 'on' : ''}">${s}</button>`).join('')}</div>
+        ${isDivider(c) ? '' : `
+          <div class="cp-label">Checklist</div>
+          <div class="cp-items">${it ? it.items.map(i => `
+            <div class="cp-item ${i.checked ? 'on' : ''}" data-item="${i.id}">
+              <button type="button" class="ck ${i.checked ? 'on' : ''}" data-act="check" aria-label="${i.checked ? 'Uncheck' : 'Check'}"></button>
+              <input value="${escapeHtml(i.text)}" data-act="text" maxlength="500" aria-label="Checklist item">
+              <button type="button" class="del" data-act="del" title="Remove item">×</button>
+            </div>`).join('') : '<div class="hint">Loading the checklist…</div>'}</div>
+          <input class="cp-new" id="cpNew" placeholder="+ Add an item, then Enter" maxlength="500" enterkeyhint="done">
+          ${it && it.other ? '<div class="hint">This card also has notes. Open it in Notion to see them.</div>' : ''}`}
+        <div class="cp-foot">
+          <button type="button" class="btn-danger" data-act="delete-card">Delete card</button>
+          <button type="button" class="btn-primary" data-act="close">Close</button>
+        </div>`;
+      quietRender = false;
+      if (keep) {
+        const n = panelEl.querySelector(keep.sel);
+        if (n) { n.value = keep.value; n.focus(); try { n.setSelectionRange(keep.start, keep.end); } catch {} }
+      }
+    }
+
+    panelEl.addEventListener('click', (e) => {
+      const id = panelCard;
+      const st = e.target.closest('[data-status]');
+      if (st) { moveCard(id, st.dataset.status); return; }
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      const itemId = e.target.closest('[data-item]')?.dataset.item;
+      if (act === 'check') toggleItem(id, itemId);
+      else if (act === 'del') deleteItem(id, itemId);
+      else if (act === 'delete-card') deleteCard(id);
+      else if (act === 'close') closeCardPanel();
+    });
+    panelEl.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      if (e.target.id === 'cpNew') {
+        const t = e.target.value.trim();
+        if (t) { e.target.value = ''; addItem(panelCard, t); }
+      } else if (e.target.tagName === 'INPUT') e.target.blur();
+    });
+    panelEl.addEventListener('focusout', (e) => {
+      if (quietRender || !panelCard) return;
+      const t = e.target;
+      if (t.id === 'cpTitle') renameCard(panelCard, t.value);
+      else if (t.dataset.act === 'text') {
+        const itemId = t.closest('[data-item]').dataset.item;
+        const v = t.value.trim();
+        if (v) renameItem(panelCard, itemId, v);
+        else deleteItem(panelCard, itemId);
+      }
+    });
+
+    // ----- Board clicks: +, checkboxes, × -----
+    const boardEl = document.getElementById('board');
+    boardEl.addEventListener('click', (e) => {
+      const add = e.target.closest('[data-add]');
+      if (add) {
+        addingIn = add.dataset.add;
+        renderBoard();
+        const input = boardEl.querySelector('.badd');
+        if (input) { input.focus(); input.scrollIntoView({ block: 'nearest' }); }
+        return;
+      }
+      const ck = e.target.closest('[data-check]');
+      if (ck) { toggleItem(ck.dataset.of, ck.dataset.check); return; }
+      const del = e.target.closest('[data-del]');
+      if (del) deleteCard(del.dataset.del);
+    });
+    boardEl.addEventListener('keydown', (e) => {
+      const input = e.target.closest('.badd');
+      if (!input) return;
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        const title = input.value.trim();
+        if (title) { input.value = ''; createCard(input.dataset.col, title); }
+      } else if (e.key === 'Escape') { input.value = ''; addingIn = null; renderBoard(); }
+    });
+    // Leaving the add box adds what was typed, as Notion does, and closes it.
+    boardEl.addEventListener('focusout', (e) => {
+      const input = e.target.closest('.badd');
+      if (!input || quietRender) return;
+      setTimeout(() => {
+        const a = document.activeElement;
+        if (a && a.classList.contains('badd')) return;
+        const title = input.value.trim();
+        input.value = '';
+        addingIn = null;
+        if (title) createCard(input.dataset.col, title); else renderBoard();
+      }, 120);
+    });
+
+    // A short message at the bottom, with Undo when there is something to undo.
+    let toastTimer = null;
+    function showToast(text, undo) {
+      const t = document.getElementById('toast');
+      document.getElementById('toastText').textContent = text;
+      const b = document.getElementById('toastUndo');
+      b.hidden = !undo;
+      b.onclick = () => { t.hidden = true; if (undo) undo(); };
+      t.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 7000 : 4500);
+    }
+
     // Buttons on a block.
     document.getElementById('dayTimeline').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-act]');
@@ -2060,7 +2707,10 @@
         if (btn.dataset.act === 'remove') removeBlock(b);
         else {
           updateBlock(b, { done: !b.done });
-          if (b.notion_id) notionSync({ action: b.done ? 'done' : 'undone', id: b.notion_id });
+          if (b.notion_id) {
+            notionSync({ action: b.done ? 'done' : 'undone', id: b.notion_id });
+            setLocalStatus(b.notion_id, b.done ? 'Done' : 'Today');
+          }
         }
         return;
       }
@@ -2073,8 +2723,8 @@
     // Mouse drags start after a small move; touch needs a long press.
     let dd = null;
     document.getElementById('dayView').addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('button')) return;
-      const card = e.target.closest('.dcard');
+      if (e.button !== 0 || e.target.closest('button, input, form, a')) return;
+      const card = e.target.closest('.dcard, .bcard[data-card]');
       const blockEl = e.target.closest('.dblock[data-block]');
       // Press on an empty spot and drag down to draw a new block.
       if (!card && !blockEl && e.target.closest('#dayTimeline')) {
@@ -2112,8 +2762,10 @@
       if (dd.kind === 'card') {
         const g = dd.el.cloneNode(true);
         g.classList.add('drag-ghost');
+        g.style.width = Math.min(240, dd.el.offsetWidth) + 'px';
         document.body.appendChild(g);
         dd.ghost = g;
+        if (dd.el.classList.contains('bcard')) dd.el.classList.add('dragging');
       } else dd.el.classList.add('dragging');
       if (navigator.vibrate) navigator.vibrate(10);
     }
@@ -2124,7 +2776,25 @@
       if (dd.kind === 'create') { if (dd.el) dd.el.remove(); }
       else dd.el.classList.remove('dragging');
       document.querySelectorAll('.day-drop-line').forEach(n => n.remove());
+      markColumn(null);
       dd = null;
+      if (boardDirty) { boardDirty = false; renderBoard(); }
+    }
+    // The board column (or the Done zone) under the pointer while a card drags.
+    const columnAt = (x, y) => {
+      const el = document.elementFromPoint(x, y);
+      return el && el.closest('#board .bcol');
+    };
+    function markColumn(col) {
+      document.querySelectorAll('#board .bcol.over').forEach(c => { if (c !== col) c.classList.remove('over'); });
+      if (col) col.classList.add('over');
+    }
+    // Near a side of the board, a dragged card scrolls the columns (phones).
+    function edgeScroll(x) {
+      const board = document.getElementById('board');
+      const r = board.getBoundingClientRect();
+      if (x < r.left + 36) board.scrollLeft -= 14;
+      else if (x > r.right - 36) board.scrollLeft += 14;
     }
     function showDropLine(min) {
       let line = document.querySelector('.day-drop-line');
@@ -2154,6 +2824,7 @@
         const over = overTimeline(e.clientX, e.clientY);
         if (over) showDropLine(clampStart(snap(minuteAt(e.clientY)), DEFAULT_LEN));
         else document.querySelectorAll('.day-drop-line').forEach(n => n.remove());
+        if (boardMode) { markColumn(over ? null : columnAt(e.clientX, e.clientY)); edgeScroll(e.clientX); }
       } else if (dd.kind === 'move') {
         const len = dd.block.end_min - dd.block.start_min;
         const start = clampStart(snap(minuteAt(e.clientY) - dd.grabMin), len);
@@ -2187,15 +2858,24 @@
         setTimeout(() => createOwnBlock(s, e2), 0);
         return;
       }
+      const onBoard = d.kind === 'card' && d.el.classList.contains('bcard');
       if (!d.live) {
         dayDragEnd();
-        if (d.kind === 'card') { selectedCard = selectedCard === d.cardId ? null : d.cardId; renderDaySide(); }
+        // A tap on a board card opens it; a tap on a Day card picks it.
+        if (onBoard) openCardPanel(d.cardId);
+        else if (d.kind === 'card') { selectedCard = selectedCard === d.cardId ? null : d.cardId; renderDaySide(); }
         return;
       }
       const over = overTimeline(e.clientX, e.clientY);
       const m = minuteAt(e.clientY);
+      const col = onBoard && !over ? columnAt(e.clientX, e.clientY) : null;
       dayDragEnd();
-      if (d.kind === 'card') { if (over) placeCard(d.cardId, m); return; }
+      if (d.kind === 'card') {
+        if (over) placeCard(d.cardId, m);
+        else if (col) moveCard(d.cardId, col.dataset.status);
+        else renderBoard();
+        return;
+      }
       if (d.kind === 'move') {
         if (!over) { removeBlock(d.block); return; }
         const len = d.block.end_min - d.block.start_min;
@@ -2322,6 +3002,8 @@
     };
 
     function showMessage(msg, type) {
+      // The message box sits above the month grid, which the Day and Board tabs hide.
+      if (dayMode) { showToast(msg); return; }
       const msgDiv = document.getElementById('message');
       msgDiv.innerHTML = `<div class="${type}">${msg}</div>`;
       setTimeout(() => { msgDiv.innerHTML = ''; }, 4000);
@@ -2329,13 +3011,16 @@
 
     window.addEventListener('click', (e) => {
       if (e.target.id === 'tripModal') closeModal();
+      if (e.target.id === 'cardModal') closeCardPanel();
     });
 
-    // Esc closes the trip editor; the arrow keys move a week while it is closed.
+    // Esc closes the trip editor or a board card; the arrow keys move a week
+    // (or a day) while neither is open and nothing is being typed.
     window.addEventListener('keydown', (e) => {
       const modalOpen = document.getElementById('tripModal').classList.contains('active');
       if (e.key === 'Escape' && modalOpen) closeModal();
-      if (modalOpen || isMobile) return;
+      if (e.key === 'Escape' && panelCard) { closeCardPanel(); return; }
+      if (modalOpen || panelCard || isMobile || e.target.closest('input, textarea, select')) return;
       if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') previousMonth();
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight') nextMonth();
     });
