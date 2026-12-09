@@ -533,9 +533,11 @@
     @media (hover: none) { .bcard .bx { display: none; } }
     .bcard.tmp { opacity: .6; }
     .bcard.flash { box-shadow: 0 0 0 2px var(--accent); }
-    .bcard.divider { background: none; border: none; padding: 5px 2px; display: flex; align-items: center; gap: 8px; min-height: 20px; }
+    .bcard.divider { background: none; border: none; padding: 8px 2px; display: flex; align-items: center; min-height: 20px; }
     .bcard.divider .rule { flex: 1; border-top: 2px solid #CFC6B8; }
-    .bcard.divider .bmeta { margin: 0; }
+    .bcard.divider:hover .rule { border-top-color: var(--muted); }
+    /* Where a dragged line will land. */
+    .bdrop { border-top: 2px solid var(--ink); margin: 0 2px 6px; border-radius: 1px; }
     .bcard.dragging { opacity: .35; }
     .checks { list-style: none; margin-top: 5px; }
     .checks li { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 1.35; padding: 1px 0; }
@@ -1929,9 +1931,13 @@
     let boardLoading = null;
     let tagOptions = [];         // the Tag choices on her Notion board: [{ name, color }]
     let tagsAt = 0;
+    // Divider lines ("——————" cards) sit where she drops them, not by date.
+    // Their spots live in Supabase (board_dividers) so every device agrees.
+    let linePos = {};            // { notionId: { status, after_id, before_id, idx, updated_at } }
+    let lineWriteAt = 0;
     try {
       const c = JSON.parse(localStorage.getItem(BOARD_CACHE) || 'null');
-      if (c && Array.isArray(c.cards)) { boardCards = c.cards; boardAt = c.at; boardItems = c.items || {}; tagOptions = c.tags || []; }
+      if (c && Array.isArray(c.cards)) { boardCards = c.cards; boardAt = c.at; boardItems = c.items || {}; tagOptions = c.tags || []; linePos = c.lines || {}; }
     } catch {}
     const isOpenStatus = s => s === 'Now' || s === 'Today';
 
@@ -1944,7 +1950,7 @@
     }
 
     function saveBoardCache() {
-      try { localStorage.setItem(BOARD_CACHE, JSON.stringify({ at: boardAt, cards: boardCards, items: boardItems, tags: tagOptions })); } catch {}
+      try { localStorage.setItem(BOARD_CACHE, JSON.stringify({ at: boardAt, cards: boardCards, items: boardItems, tags: tagOptions, lines: linePos })); } catch {}
     }
 
     window.refreshNotion = () => refreshBoard();
@@ -1969,6 +1975,7 @@
             queueItems();
             syncBlockNames();
             if (Date.now() - tagsAt > 600000) loadTagOptions();   // a tag made in Notion shows within 10 minutes
+            if (boardMode) loadLinePos();
           }
         } catch (e) {
           notionState = 'error';
@@ -2296,6 +2303,7 @@
       const placed = new Map(dayBlocks.filter(b => b.notion_id).map(b => [b.notion_id, b]));
       const cols = Object.fromEntries(BOARD_COLUMNS.map(s => [s, []]));
       boardCards.forEach(c => { if (cols[c.status]) cols[c.status].push(c); });
+      BOARD_COLUMNS.forEach(s => { cols[s] = placeLines(cols[s], s); });
       board.classList.toggle('stale', notionState === 'error' && boardCards.length > 0);
       quietRender = true;
       board.innerHTML = BOARD_COLUMNS.map(s => `
@@ -2322,7 +2330,7 @@
       const attrs = tmp ? '' : `data-card="${c.id}"`;
       const date = fmtCardDate(c.date);
       if (isDivider(c))
-        return `<div class="bcard divider${tmp ? ' tmp' : ''}" ${attrs} title="Divider"><span class="rule"></span><span class="bmeta">${date}</span></div>`;
+        return `<div class="bcard divider${tmp ? ' tmp' : ''}" ${attrs} title="Line: drag it anywhere"><span class="rule"></span></div>`;
       const list = boardItems[c.id]?.items || [];
       const at = block ? `<span class="at" title="On the timeline">${fmtMin(block.start_min)}</span>` : '';
       return `
@@ -2433,6 +2441,76 @@
       redrawCards();
       syncBlockNames();
       await boardWrite({ action: 'rename', id, title }, 'rename it', () => { c.title = old; redrawCards(); syncBlockNames(); });
+    }
+
+    // ----- Divider lines: placed by hand, kept in board_dividers -----
+    // A line sits after the card it was dropped under; if that card has left
+    // the column, before the card it was dropped above; failing both, at the
+    // same position. A line with no saved spot stays where Notion's date puts it.
+    function placeLines(list, status) {
+      const spot = c => isDivider(c) && linePos[c.id] && linePos[c.id].status === status ? linePos[c.id] : null;
+      const out = list.filter(c => !spot(c));
+      list.filter(spot)
+        .sort((a, b) => (spot(a).updated_at || '').localeCompare(spot(b).updated_at || ''))
+        .forEach(l => {
+          const p = spot(l);
+          let at = out.findIndex(c => c.id === p.after_id);
+          if (at >= 0) at += 1;
+          else {
+            at = out.findIndex(c => c.id === p.before_id);
+            if (at < 0) at = Math.min(p.idx || 0, out.length);
+          }
+          out.splice(at, 0, l);
+        });
+      return out;
+    }
+
+    async function loadLinePos() {
+      const db = getWriteClient({ prompt: false });
+      if (!db) return;
+      const started = Date.now();
+      const { data, error } = await db.from('board_dividers').select('*');
+      if (error) { console.error('Lines:', error); return; }
+      if (started < lineWriteAt + 1500) return;   // a drop made here since is newer
+      const next = Object.fromEntries((data || []).map(r => [r.notion_id, r]));
+      if (JSON.stringify(next) === JSON.stringify(linePos)) return;
+      linePos = next;
+      saveBoardCache();
+      renderBoard();
+    }
+
+    // While a line drags over a column, show where it will land.
+    function showLineSlot(col, y) {
+      document.querySelectorAll('#board .bdrop').forEach(n => n.remove());
+      if (!col) return null;
+      const body = col.querySelector('.bcol-body');
+      const r = body.getBoundingClientRect();
+      if (y < r.top + 30) body.scrollTop -= 12;          // long columns scroll while dragging
+      else if (y > r.bottom - 30) body.scrollTop += 12;
+      const cards = [...body.querySelectorAll('.bcard[data-card]')].filter(el => el !== dd.el);
+      const at = cards.findIndex(el => { const b = el.getBoundingClientRect(); return y < b.top + b.height / 2; });
+      const before = at >= 0 ? cards[at] : null;
+      const after = at > 0 ? cards[at - 1] : at < 0 ? cards[cards.length - 1] : null;
+      const mark = document.createElement('div');
+      mark.className = 'bdrop';
+      body.insertBefore(mark, before || body.querySelector('.badd'));
+      return { status: col.dataset.status, after_id: after?.dataset.card || null, before_id: before?.dataset.card || null,
+               idx: at >= 0 ? at : cards.length };
+    }
+
+    async function placeLine(id, slot) {
+      const c = boardCards.find(x => x.id === id);
+      if (!c || isTmp(id)) { renderBoard(); return; }
+      const old = linePos[id];
+      const row = { notion_id: id, ...slot, updated_at: new Date().toISOString() };
+      linePos[id] = row;
+      lineWriteAt = Date.now();
+      if (c.status !== slot.status) moveCard(id, slot.status);   // a line can change column too
+      else redrawCards();
+      const saved = await writeBlock(db => db.from('board_dividers').upsert(row).select(), 'save where the line goes');
+      lineWriteAt = Date.now();
+      if (!saved) { if (old) linePos[id] = old; else delete linePos[id]; redrawCards(); }
+      else saveBoardCache();
     }
 
     // Tags: one click on a chip adds or removes it. Colors follow at once.
@@ -2802,6 +2880,7 @@
       const kind = card ? 'card' : grip ? (grip.classList.contains('top') ? 'resizeTop' : 'resize') : 'move';
       const b = blockEl && dayBlocks.find(x => x.id === blockEl.dataset.block);
       dd = { kind, el: card || blockEl, cardId: card && card.dataset.card, block: b,
+             isLine: !!(card && card.classList.contains('divider')),
              x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse',
              grabMin: b ? minuteAt(e.clientY) - b.start_min : 0 };
       if (dd.touch) dd.timer = setTimeout(() => dayDragStart(), 300);
@@ -2841,6 +2920,7 @@
       else dd.el.classList.remove('dragging');
       document.querySelectorAll('.day-drop-line').forEach(n => n.remove());
       markColumn(null);
+      document.querySelectorAll('#board .bdrop').forEach(n => n.remove());
       dd = null;
       if (boardDirty) { boardDirty = false; renderBoard(); }
     }
@@ -2888,7 +2968,12 @@
         const over = overTimeline(e.clientX, e.clientY);
         if (over) showDropLine(clampStart(snap(minuteAt(e.clientY)), DEFAULT_LEN));
         else document.querySelectorAll('.day-drop-line').forEach(n => n.remove());
-        if (boardMode) { markColumn(over ? null : columnAt(e.clientX, e.clientY)); edgeScroll(e.clientX); }
+        if (boardMode) {
+          const col = over ? null : columnAt(e.clientX, e.clientY);
+          markColumn(col);
+          if (dd.isLine) showLineSlot(col, e.clientY);
+          edgeScroll(e.clientX);
+        }
       } else if (dd.kind === 'move') {
         const len = dd.block.end_min - dd.block.start_min;
         const start = clampStart(snap(minuteAt(e.clientY) - dd.grabMin), len);
@@ -2933,9 +3018,11 @@
       const over = overTimeline(e.clientX, e.clientY);
       const m = minuteAt(e.clientY);
       const col = onBoard && !over ? columnAt(e.clientX, e.clientY) : null;
+      const slot = d.isLine && col ? showLineSlot(col, e.clientY) : null;
       dayDragEnd();
       if (d.kind === 'card') {
         if (over) placeCard(d.cardId, m);
+        else if (slot) placeLine(d.cardId, slot);
         else if (col) moveCard(d.cardId, col.dataset.status);
         else renderBoard();
         return;
