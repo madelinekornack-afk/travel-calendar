@@ -2116,7 +2116,7 @@
       const cards = dayCards.filter(c => !placed.has(c.id));
       const box = document.getElementById('dayCards');
       box.innerHTML = cards.map(c => `
-        <div class="dcard ${cardColor(c.title, c.tags)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}${escapeHtml(c.title)}</div>`).join('');
+        <div class="dcard ${cardColor(c.title, c.tags)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}${nameHtml(c.title, c.rich)}</div>`).join('');
       const note = document.getElementById('dayNote');
       note.className = 'day-note' + (notionState === 'error' ? ' error' : '');
       note.innerHTML =
@@ -2173,7 +2173,7 @@
         const h = (b.end_min - b.start_min) * pxPerMin - 2;
         html += `
           <div class="dblock ${b.color || ''} ${b.done ? 'done' : ''}" data-block="${b.id}" style="${pos(i)};height:${h}px" title="${escapeHtml(b.title)}">
-            <div class="t">${escapeHtml(b.title)}</div>
+            <div class="t">${nameHtml(b.title)}</div>
             ${h > 30 ? `<div class="when">${fmtMin(b.start_min)}–${fmtMin(b.end_min)}</div>` : ''}
             <div class="acts">
               <button data-act="done" title="${b.done ? 'Not done' : 'Done'}">✓</button>
@@ -2358,6 +2358,16 @@
     const richHtml = (rich, plainText) => rich && rich.length
       ? rich.map(p => p.b ? `<b>${escapeHtml(p.t)}</b>` : escapeHtml(p.t)).join('')
       : escapeHtml(plainText || '');
+    // Her rule (2026-12-08): the part of a card name before the first dash
+    // (" - ", " – " or " — ") shows bold. It is how the page shows names; Notion
+    // is not changed. Bold set by hand (Cmd+B or in Notion) shows instead.
+    // The auto-bold is marked data-auto, so readLine never saves it as bold.
+    const AUTO_BOLD = /^(\S.*?)(?=\s[-–—]\s)/;
+    function nameHtml(title, rich) {
+      if (rich && rich.length) return richHtml(rich, title);
+      const t = title || '', m = !/^[\s—–\-_~·.]{3,}$/.test(t) && t.match(AUTO_BOLD);
+      return m ? `<b data-auto>${escapeHtml(m[1])}</b>${escapeHtml(t.slice(m[1].length))}` : escapeHtml(t);
+    }
     const sameRich = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
     // Read a line's text and bold pieces back out of the page.
     function readLine(el) {
@@ -2370,7 +2380,7 @@
             if (!t) return;
             if (last && last.b === bold) last.t += t; else parts.push({ t, b: bold });
           } else if (n.nodeType === 1) {
-            walk(n, bold || /^(B|STRONG)$/.test(n.tagName) || n.style.fontWeight === 'bold' || parseInt(n.style.fontWeight, 10) >= 600);
+            walk(n, bold || (/^(B|STRONG)$/.test(n.tagName) && !n.hasAttribute('data-auto')) || n.style.fontWeight === 'bold' || parseInt(n.style.fontWeight, 10) >= 600);
           }
         });
       })(el, false);
@@ -2392,7 +2402,7 @@
       const at = block ? `<span class="at" title="On the timeline">${fmtMin(block.start_min)}</span>` : '';
       return `
         <div class="bcard ${boardColor(c)}${tmp ? ' tmp' : ''}" ${attrs}>
-          <div class="bt">${richHtml(c.rich, c.title || 'Untitled')}</div>
+          <div class="bt">${nameHtml(c.title || 'Untitled', c.rich)}</div>
           <div class="bmeta">${date && !tmp ? `<button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${date}</button>` : date ? `<span>${date}</span>` : ''}${at}</div>
           ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${richHtml(i.rich, i.text)}</span></li>`).join('')}</ul>` : ''}
           ${tmp ? '' : `<button class="bx" data-del="${c.id}" title="Delete card">×</button>`}
@@ -2840,7 +2850,7 @@
       const it = boardItems[c.id];
       quietRender = true;
       panelEl.innerHTML = `
-        <div class="cp-title line" id="cpTitle" contenteditable="true" role="textbox" aria-label="Card name">${richHtml(c.rich, c.title)}</div>
+        <div class="cp-title line" id="cpTitle" contenteditable="true" role="textbox" aria-label="Card name">${nameHtml(c.title, c.rich)}</div>
         ${dateRow(c)}
         ${tagOptions.length ? `<div class="cp-tags" aria-label="Tags">${tagOptions.map(o =>
           `<button type="button" data-tag="${escapeHtml(o.name)}" class="tag-${escapeHtml(o.color || 'default')} ${(c.tags || []).includes(o.name) ? 'on' : ''}">${escapeHtml(o.name)}</button>`).join('')}</div>` : ''}
