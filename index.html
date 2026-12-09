@@ -10,7 +10,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='5' width='26' height='24' rx='4' fill='%23FBF8F3' stroke='%232E2A26' stroke-width='2'/%3E%3Cpath d='M3 9a4 4 0 0 1 4-4h18a4 4 0 0 1 4 4v4H3z' fill='%23C8664A'/%3E%3Crect x='9' y='2' width='2.5' height='6' rx='1.2' fill='%232E2A26'/%3E%3Crect x='20.5' y='2' width='2.5' height='6' rx='1.2' fill='%232E2A26'/%3E%3Cg fill='%232E2A26'%3E%3Crect x='8' y='17' width='4' height='3' rx='.8'/%3E%3Crect x='14' y='17' width='4' height='3' rx='.8'/%3E%3Crect x='20' y='17' width='4' height='3' rx='.8'/%3E%3Crect x='8' y='22.5' width='4' height='3' rx='.8'/%3E%3Crect x='14' y='22.5' width='4' height='3' rx='.8' fill='%23C8664A'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,700&display=swap" rel="stylesheet">
   <style>
     /* Paper planner: cream paper, hairline rules, flat ink colours. */
     :root {
@@ -549,7 +549,9 @@
     /* Card panel: rename, move, and edit the checklist. */
     .card-panel { max-width: 460px; max-height: 86vh; overflow-y: auto; }
     /* Panel lines wrap and grow with their text, so a long name shows in full. */
-    textarea.line { display: block; resize: none; overflow: hidden; }
+    .line { outline: none; white-space: pre-wrap; word-break: break-word; cursor: text; }
+    .line b { font-weight: 700; }
+    .line:empty::before { content: attr(data-placeholder); color: var(--muted); }
     .cp-title { width: 100%; border: none; border-bottom: 1px solid transparent; background: none; font-family: var(--serif); font-size: 21px; font-weight: 500; line-height: 1.25; color: var(--ink); padding: 2px 0; outline: none; }
     .cp-title:focus { border-bottom-color: var(--line); }
     /* Date: one click for today or tomorrow, a calendar for anything later. */
@@ -583,13 +585,12 @@
     .cp-items { margin-bottom: 6px; }
     .cp-item { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; }
     .cp-item .ck { width: 16px; height: 16px; margin: 4px 0 0; font-size: 11px; line-height: 13px; }
-    .cp-item textarea { flex: 1; min-width: 0; border: none; border-bottom: 1px solid transparent; background: none; font-size: 14px; line-height: 1.35; font-family: inherit; color: var(--ink); padding: 3px 0; outline: none; }
-    .cp-item textarea:focus { border-bottom-color: var(--line); }
-    .cp-item.on textarea { text-decoration: line-through; color: var(--muted); }
+    .cp-item .line { flex: 1; min-width: 0; border-bottom: 1px solid transparent; font-size: 14px; line-height: 1.35; color: var(--ink); padding: 3px 0; }
+    .cp-item .line:focus { border-bottom-color: var(--line); }
+    .cp-item.on .line { text-decoration: line-through; color: var(--muted); }
     .cp-item .del { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 15px; width: 22px; margin-top: 2px; }
     .cp-item .del:hover { color: var(--ink); }
     .cp-newline .ck { cursor: default; opacity: .45; }
-    .cp-item textarea.cp-new::placeholder { color: var(--muted); }
     .cp-keys { font-size: 11px; color: var(--muted); margin-top: 4px; }
     .cp-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
     .cp-foot .btn-danger, .cp-foot .btn-primary { padding: 6px 12px; font-size: 13px; }
@@ -2332,6 +2333,35 @@
       renderBoardBar();
     }
 
+    // ----- Bold: a name or item is plain text plus, when any part is bold,
+    // `rich`, a list of { t, b } pieces (text, bold), as Notion stores it.
+    const richHtml = (rich, plainText) => rich && rich.length
+      ? rich.map(p => p.b ? `<b>${escapeHtml(p.t)}</b>` : escapeHtml(p.t)).join('')
+      : escapeHtml(plainText || '');
+    const sameRich = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+    // Read a line's text and bold pieces back out of the page.
+    function readLine(el) {
+      const parts = [];
+      (function walk(node, bold) {
+        node.childNodes.forEach(n => {
+          if (n.nodeType === 3) {
+            const t = n.nodeValue.replace(/\u00a0/g, ' ').replace(/\s*\n+\s*/g, ' ');
+            const last = parts[parts.length - 1];
+            if (!t) return;
+            if (last && last.b === bold) last.t += t; else parts.push({ t, b: bold });
+          } else if (n.nodeType === 1) {
+            walk(n, bold || /^(B|STRONG)$/.test(n.tagName) || n.style.fontWeight === 'bold' || parseInt(n.style.fontWeight, 10) >= 600);
+          }
+        });
+      })(el, false);
+      if (parts.length) {
+        parts[0].t = parts[0].t.replace(/^\s+/, '');
+        parts[parts.length - 1].t = parts[parts.length - 1].t.replace(/\s+$/, '');
+      }
+      const clean = parts.filter(p => p.t);
+      return { text: clean.map(p => p.t).join(''), rich: clean.some(p => p.b) ? clean : null };
+    }
+
     function cardHtml(c, block) {
       const tmp = isTmp(c.id);
       const attrs = tmp ? '' : `data-card="${c.id}"`;
@@ -2342,9 +2372,9 @@
       const at = block ? `<span class="at" title="On the timeline">${fmtMin(block.start_min)}</span>` : '';
       return `
         <div class="bcard ${boardColor(c)}${tmp ? ' tmp' : ''}" ${attrs}>
-          <div class="bt">${escapeHtml(c.title || 'Untitled')}</div>
+          <div class="bt">${richHtml(c.rich, c.title || 'Untitled')}</div>
           <div class="bmeta">${date ? `<span>${date}</span>` : ''}${at}</div>
-          ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${escapeHtml(i.text)}</span></li>`).join('')}</ul>` : ''}
+          ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${richHtml(i.rich, i.text)}</span></li>`).join('')}</ul>` : ''}
           ${tmp ? '' : `<button class="bx" data-del="${c.id}" title="Delete card">×</button>`}
         </div>`;
     }
@@ -2476,15 +2506,16 @@
       await boardWrite({ action: 'schedule', id, day }, 'change the date', () => { c.date = old; sortByDate(); redrawCards(); });
     }
 
-    async function renameCard(id, title) {
+    async function renameCard(id, line) {
       const c = boardCards.find(x => x.id === id);
-      title = (title || '').trim();
-      if (!c || !title || title === c.title || !notionReady()) return;
-      const old = c.title;
+      const title = (line.text || '').trim();
+      if (!c || !title || (title === c.title && sameRich(line.rich, c.rich)) || !notionReady()) return;
+      const old = { title: c.title, rich: c.rich };
       c.title = title;
+      c.rich = line.rich || undefined;
       redrawCards();
       syncBlockNames();
-      await boardWrite({ action: 'rename', id, title }, 'rename it', () => { c.title = old; redrawCards(); syncBlockNames(); });
+      await boardWrite({ action: 'rename', id, title, rich: line.rich }, 'rename it', () => { Object.assign(c, old); redrawCards(); syncBlockNames(); });
     }
 
     // ----- Divider lines: placed by hand, kept in board_dividers -----
@@ -2681,24 +2712,26 @@
       itemWriteAt[cardId] = Date.now();
     }
 
-    async function addItem(cardId, text) {
+    async function addItem(cardId, text, rich = null) {
       if (!notionReady()) return;
       const box = boardItems[cardId] || (boardItems[cardId] = { edited: null, items: [], other: 0 });
-      const temp = { id: 'tmp-' + Date.now(), text, checked: false };
+      const temp = { id: 'tmp-' + Date.now(), text, rich: rich || undefined, checked: false };
       box.items.push(temp);
       itemsChanged(cardId);
-      const r = await boardWrite({ action: 'add_item', id: cardId, text }, 'add the item',
+      const r = await boardWrite({ action: 'add_item', id: cardId, text, rich }, 'add the item',
         () => { box.items = box.items.filter(i => i !== temp); itemsChanged(cardId); });
       if (r && r.item) { temp.id = r.item.id; itemsChanged(cardId); }
     }
 
-    async function renameItem(cardId, itemId, text) {
+    async function renameItem(cardId, itemId, line) {
       const it = findItem(cardId, itemId);
-      if (!it || isTmp(itemId) || it.text === text || !notionReady()) return;
-      const old = it.text;
+      const text = line.text;
+      if (!it || isTmp(itemId) || (it.text === text && sameRich(it.rich, line.rich)) || !notionReady()) return;
+      const old = { text: it.text, rich: it.rich };
       it.text = text;
+      it.rich = line.rich || undefined;
       itemsChanged(cardId);
-      await boardWrite({ action: 'rename_item', item: itemId, text }, 'rename the item', () => { it.text = old; itemsChanged(cardId); });
+      await boardWrite({ action: 'rename_item', item: itemId, text, rich: line.rich }, 'rename the item', () => { Object.assign(it, old); itemsChanged(cardId); });
       itemWriteAt[cardId] = Date.now();
     }
 
@@ -2741,13 +2774,13 @@
       if (!c) { closeCardPanel(); showMessage('That card was deleted in Notion.', 'error'); return; }
       // Redraw without losing what is being typed.
       const a = document.activeElement;
-      const keep = a && panelEl.contains(a) && a.matches('textarea.line')
-        ? { sel: a.id ? '#' + a.id : `[data-item="${a.closest('[data-item]')?.dataset.item}"] textarea`,
-            value: a.value, start: a.selectionStart, end: a.selectionEnd } : null;
+      const keep = a && panelEl.contains(a) && a.matches('.line')
+        ? { sel: a.id ? '#' + a.id : `[data-item="${a.closest('[data-item]')?.dataset.item}"] .line`,
+            html: a.innerHTML, ...selOffsets(a) } : null;
       const it = boardItems[c.id];
       quietRender = true;
       panelEl.innerHTML = `
-        <textarea class="cp-title line" id="cpTitle" rows="1" maxlength="300" aria-label="Card name">${escapeHtml(c.title)}</textarea>
+        <div class="cp-title line" id="cpTitle" contenteditable="true" role="textbox" aria-label="Card name">${richHtml(c.rich, c.title)}</div>
         ${dateRow(c)}
         <div class="cp-status">${BOARD_COLUMNS.map(s =>
           `<button type="button" data-status="${s}" class="${c.status === s ? 'on' : ''}">${s}</button>`).join('')}</div>
@@ -2758,11 +2791,11 @@
           <div class="cp-items">${it ? it.items.map(i => `
             <div class="cp-item ${i.checked ? 'on' : ''}" data-item="${i.id}">
               <button type="button" class="ck ${i.checked ? 'on' : ''}" data-act="check" aria-label="${i.checked ? 'Uncheck' : 'Check'}"></button>
-              <textarea class="line" data-act="text" rows="1" maxlength="500" aria-label="Checklist item">${escapeHtml(i.text)}</textarea>
+              <div class="line" data-act="text" contenteditable="true" role="textbox" aria-label="Checklist item">${richHtml(i.rich, i.text)}</div>
               <button type="button" class="del" data-act="del" title="Remove item">×</button>
             </div>`).join('') : '<div class="hint">Loading the checklist…</div>'}</div>
-          <div class="cp-item cp-newline"><span class="ck"></span><textarea class="cp-new line" id="cpNew" rows="1" placeholder="Add an item" maxlength="500" enterkeyhint="next" aria-label="New checklist item"></textarea></div>
-          <div class="cp-keys">${isMobile ? 'Return adds the item and starts the next one.' : 'Enter or Shift+Enter starts the next item. Backspace on an empty item removes it.'}</div>
+          <div class="cp-item cp-newline"><span class="ck"></span><div class="cp-new line" id="cpNew" contenteditable="true" role="textbox" data-placeholder="Add an item" enterkeyhint="next" aria-label="New checklist item"></div></div>
+          <div class="cp-keys">${isMobile ? 'Return adds the item and starts the next one.' : 'Enter or Shift+Enter starts the next item. Backspace on an empty item removes it. \u2318B makes words bold.'}</div>
           ${it && it.other ? '<div class="hint">This card also has notes. Open it in Notion to see them.</div>' : ''}`}
         <div class="cp-foot">
           <button type="button" class="btn-danger" data-act="delete-card">Delete card</button>
@@ -2771,29 +2804,49 @@
       quietRender = false;
       if (keep) {
         const n = panelEl.querySelector(keep.sel);
-        if (n) { n.value = keep.value; n.focus(); try { n.setSelectionRange(keep.start, keep.end); } catch {} }
+        if (n) { n.innerHTML = keep.html; n.focus(); setSel(n, keep.start, keep.end); }
       }
-      panelEl.querySelectorAll('textarea.line').forEach(fitLine);
     }
-    // A line is one paragraph: it grows to show all its text, and a pasted
-    // line break becomes a space (Enter moves to the next line instead).
-    function fitLine(el) {
-      el.style.height = 'auto';
-      el.style.height = el.scrollHeight + 'px';
+    // Cursor and selection inside a line, counted in characters.
+    function selOffsets(el) {
+      const s = getSelection();
+      if (!s.rangeCount || !el.contains(s.anchorNode)) return { start: el.textContent.length, end: el.textContent.length };
+      const r = s.getRangeAt(0), pre = document.createRange();
+      pre.selectNodeContents(el);
+      pre.setEnd(r.startContainer, r.startOffset);
+      const start = pre.toString().length;
+      return { start, end: start + r.toString().length };
+    }
+    function setSel(el, start, end = start) {
+      const point = (off) => {
+        const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let n;
+        while ((n = w.nextNode())) { if (off <= n.length) return [n, off]; off -= n.length; }
+        return [el, el.childNodes.length];
+      };
+      const r = document.createRange();
+      r.setStart(...point(start));
+      r.setEnd(...point(end));
+      const s = getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
     }
     panelEl.addEventListener('change', (e) => {
       if (e.target.id === 'cpDate' && e.target.value) setCardDate(panelCard, e.target.value);
     });
+    // A line is one paragraph. An emptied line is cleared so its hint shows.
     panelEl.addEventListener('input', (e) => {
-      const t = e.target;
-      if (!t.matches('textarea.line')) return;
-      if (t.value.includes('\n')) {
-        const at = t.selectionStart;
-        t.value = t.value.replace(/\s*\n+\s*/g, ' ');
-        try { t.setSelectionRange(at, at); } catch {}
-      }
-      fitLine(t);
+      const t = e.target.closest && e.target.closest('.line');
+      if (t && !t.textContent) t.innerHTML = '';
     });
+    // Pasted text comes in plain, with line breaks as spaces.
+    panelEl.addEventListener('paste', (e) => {
+      if (!e.target.closest || !e.target.closest('.line')) return;
+      e.preventDefault();
+      const text = (e.clipboardData.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' ');
+      document.execCommand('insertText', false, text);
+    });
+    panelEl.addEventListener('drop', (e) => { if (e.target.closest && e.target.closest('.line')) e.preventDefault(); });
 
     panelEl.addEventListener('click', (e) => {
       const id = panelCard;
@@ -2817,26 +2870,33 @@
     function focusLine(el) {
       if (!el) return;
       el.focus();
-      const n = el.value.length;
-      try { el.setSelectionRange(n, n); } catch {}
+      setSel(el, el.textContent.length);
     }
     panelEl.addEventListener('keydown', (e) => {
-      const t = e.target;
-      if (!t.matches('textarea.line') || e.isComposing) return;
-      const lines = [...panelEl.querySelectorAll('textarea.line')];
+      const t = e.target.closest && e.target.closest('.line');
+      if (!t || e.isComposing) return;
+      // Cmd+B (Ctrl+B) bolds or unbolds the selected words, as in Notion.
+      // Italic and underline are off: only bold carries to Notion.
+      if ((e.metaKey || e.ctrlKey) && /^[biu]$/i.test(e.key)) {
+        e.preventDefault();
+        if (e.key.toLowerCase() === 'b') document.execCommand('bold');
+        return;
+      }
+      const lines = [...panelEl.querySelectorAll('.line')];
       const at = lines.indexOf(t);
       // In a line that wraps, the arrows first move the cursor inside it.
       const wraps = t.clientHeight > (parseFloat(getComputedStyle(t).lineHeight) || 20) * 1.6;
-      if (wraps && ((e.key === 'ArrowUp' && t.selectionStart > 0)
-          || (e.key === 'ArrowDown' && t.selectionEnd < t.value.length))) return;
+      const sel = selOffsets(t);
+      if (wraps && ((e.key === 'ArrowUp' && sel.start > 0)
+          || (e.key === 'ArrowDown' && sel.end < t.textContent.length))) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         if (t.id === 'cpNew') {
-          const v = t.value.trim();
-          if (v) { t.value = ''; addItem(panelCard, v); }
+          const v = readLine(t);
+          if (v.text) { t.innerHTML = ''; addItem(panelCard, v.text, v.rich); }
         } else focusLine(panelEl.querySelector('#cpNew') || t);
       } else if (at > 0 && (e.key === 'ArrowUp'
-          || (e.key === 'Backspace' && t.value === '' && (t.id === 'cpNew' || t.dataset.act === 'text')))) {
+          || (e.key === 'Backspace' && !t.textContent && (t.id === 'cpNew' || t.dataset.act === 'text')))) {
         e.preventDefault();
         focusLine(lines[at - 1]);
       } else if (e.key === 'ArrowDown' && at >= 0 && at < lines.length - 1) {
@@ -2849,14 +2909,14 @@
     // line becomes an item. Saves wait a tick, so the redraw they cause keeps
     // the line just moved to.
     panelEl.addEventListener('focusout', (e) => {
-      if (quietRender || !panelCard) return;
-      const t = e.target, id = panelCard, v = t.value;
+      if (quietRender || !panelCard || !e.target.matches || !e.target.matches('.line')) return;
+      const t = e.target, id = panelCard, v = readLine(t);
       if (t.id === 'cpTitle') setTimeout(() => renameCard(id, v), 0);
       else if (t.id === 'cpNew') {
-        if (v.trim()) { t.value = ''; setTimeout(() => addItem(id, v.trim()), 0); }
+        if (v.text) { t.innerHTML = ''; setTimeout(() => addItem(id, v.text, v.rich), 0); }
       } else if (t.dataset.act === 'text') {
         const itemId = t.closest('[data-item]').dataset.item;
-        setTimeout(() => v.trim() ? renameItem(id, itemId, v.trim()) : deleteItem(id, itemId), 0);
+        setTimeout(() => v.text ? renameItem(id, itemId, v) : deleteItem(id, itemId), 0);
       }
     });
 
@@ -3244,7 +3304,7 @@
       const modalOpen = document.getElementById('tripModal').classList.contains('active');
       if (e.key === 'Escape' && modalOpen) closeModal();
       if (e.key === 'Escape' && panelCard) { closeCardPanel(); return; }
-      if (modalOpen || panelCard || isMobile || e.target.closest('input, textarea, select')) return;
+      if (modalOpen || panelCard || isMobile || e.target.closest('input, textarea, select, [contenteditable]')) return;
       if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') previousMonth();
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight') nextMonth();
     });
