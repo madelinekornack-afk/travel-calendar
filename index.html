@@ -561,7 +561,7 @@
     .bdrop { border-top: 2px solid var(--ink); margin: 0 2px 6px; border-radius: 1px; }
     .bcard.dragging { opacity: .35; }
     .checks { list-style: none; margin-top: 5px; }
-    .checks li { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 1.35; padding: 1px 0; }
+    .checks li { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 1.35; padding: 1px 0; margin-left: calc(var(--d, 0) * 14px); }
     .checks li.on span { text-decoration: line-through; color: var(--muted); }
     .ck { flex: 0 0 auto; width: 14px; height: 14px; margin-top: 1px; padding: 0; border: 1.5px solid var(--muted); border-radius: 3px; background: #fff; cursor: pointer; color: #fff; font-size: 10px; line-height: 11px; text-align: center; }
     .ck.on { background: var(--ink-soft); border-color: var(--ink-soft); }
@@ -599,8 +599,16 @@
     .tag-pink { --tag-bg: #F5E0E9; --tag-ink: #4C2337; }
     .tag-red { --tag-bg: #FFE2DD; --tag-ink: #5D1715; }
     .cp-label { font-size: 11px; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
-    .cp-items { margin-bottom: 6px; }
-    .cp-item { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; }
+    .cp-items { margin-bottom: 6px; position: relative; }
+    .cp-item { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; position: relative; margin-left: calc(var(--d, 0) * 24px); }
+    /* Drag grip: six dots left of the box, shown on hover. */
+    .cp-item .grip { position: absolute; left: -18px; top: 4px; width: 14px; height: 20px; display: flex; align-items: center; justify-content: center;
+      color: var(--muted); cursor: grab; opacity: 0; touch-action: none; user-select: none; }
+    .cp-item:hover .grip { opacity: .75; }
+    @media (hover: none) { .cp-item .grip { opacity: .4; } }
+    .cp-dragging, .cp-dragging * { cursor: grabbing !important; user-select: none; }
+    .cp-item.dragging { opacity: .35; }
+    .cp-drop { position: absolute; right: 0; height: 2px; border-radius: 1px; background: var(--ink); pointer-events: none; }
     .cp-item .ck { width: 16px; height: 16px; margin: 4px 0 0; font-size: 11px; line-height: 13px; }
     .cp-item .line { flex: 1; min-width: 0; border-bottom: 1px solid transparent; font-size: 14px; line-height: 1.35; color: var(--ink); padding: 3px 0; }
     .cp-item .line:focus { border-bottom-color: var(--line); }
@@ -1961,7 +1969,7 @@
     const BOARD_CACHE = 'notionBoardCache';
     let boardCards = [];
     let boardAt = null;          // when the cards last loaded from Notion
-    let boardItems = {};         // { cardId: { edited, items: [{id, text, checked}], other } }
+    let boardItems = {};         // { cardId: { edited, items: [{id, text, rich, checked, depth}], other } }
     let writesInFlight = 0;
     let lastWriteEnd = 0;
     let boardLoading = null;
@@ -2414,7 +2422,7 @@
         <div class="bcard ${boardColor(c)}${tmp ? ' tmp' : ''}" ${attrs}>
           <div class="bt">${nameHtml(c.title || 'Untitled', c.rich)}</div>
           <div class="bmeta">${date && !tmp ? `<button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${date}</button>` : date ? `<span>${date}</span>` : ''}${at}</div>
-          ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${richHtml(i.rich, i.text)}</span></li>`).join('')}</ul>` : ''}
+          ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}" style="--d:${depthOf(i)}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${richHtml(i.rich, i.text)}</span></li>`).join('')}</ul>` : ''}
           ${tmp ? '' : `<button class="bx" data-del="${c.id}" title="Delete card">×</button>`}
         </div>`;
     }
@@ -2769,7 +2777,7 @@
             if (!r || r.error || r.gone) continue;
             // A checklist change made here after this read began wins; the
             // card's new edit time brings a fresh read on the next refresh.
-            if (started < (itemWriteAt[id] || 0) + 1500) continue;
+            if (itemOps[id] || started < (itemWriteAt[id] || 0) + 1500) continue;
             boardItems[id] = { edited: edited[id], items: r.items, other: r.other };
             changed = true;
           }
@@ -2781,8 +2789,14 @@
       }
     }
 
+    // A moved item gets a new Notion id (Notion copies it to the new spot);
+    // `movedTo` maps old ids to new, so a line drawn before the move still
+    // finds its item.
+    const movedTo = {};
+    function realId(id) { while (movedTo[id]) id = movedTo[id]; return id; }
     function findItem(cardId, itemId) {
-      return (boardItems[cardId]?.items || []).find(i => i.id === itemId);
+      const id = realId(itemId);
+      return (boardItems[cardId]?.items || []).find(i => i.id === id);
     }
     function itemsChanged(cardId) {
       itemWriteAt[cardId] = Date.now();
@@ -2790,74 +2804,167 @@
       renderBoard();
       renderCardPanel();
     }
+    // A card's checklist writes run one at a time, in order, each reading its
+    // item's id when it runs, so a write after an add or a move uses the new
+    // Notion id. The checklist is not re-read while writes are waiting.
+    const itemChain = {}, itemOps = {};
+    function itemWrite(cardId, fn) {
+      itemOps[cardId] = (itemOps[cardId] || 0) + 1;
+      const run = (itemChain[cardId] || Promise.resolve()).then(fn).catch(e => console.error('Checklist write:', e))
+        .finally(() => { itemOps[cardId]--; itemWriteAt[cardId] = Date.now(); });
+      return (itemChain[cardId] = run);
+    }
+
+    // Sub-items: each item has a depth (0 = top level), and the list is in
+    // page order, so an item's sub-items are the deeper lines right below it.
+    function depthOf(x) { return x.depth || 0; }
+    function subtree(list, it) {
+      const i = list.indexOf(it);
+      let j = i + 1;
+      while (j < list.length && depthOf(list[j]) > depthOf(it)) j++;
+      return list.slice(i, j);
+    }
+    // A line put before list[at] can sit from the depth of the line below it
+    // to one deeper than the line above it.
+    function clampDepth(list, at, d) {
+      const min = at < list.length ? depthOf(list[at]) : 0;
+      const max = at > 0 ? depthOf(list[at - 1]) + 1 : 0;
+      return Math.max(min, Math.min(max, d));
+    }
+    // Where that line goes in Notion: under `parent` (null = the page), right
+    // after the sibling `after` (null = first under its parent).
+    function slotTarget(list, at, d) {
+      let after = null;
+      for (let j = at - 1; j >= 0; j--) {
+        if (depthOf(list[j]) < d) return { parent: list[j], after };
+        if (depthOf(list[j]) === d && !after) after = list[j];
+      }
+      return { parent: null, after };
+    }
+    const placeBody = ({ parent, after }) => ({
+      ...(parent ? { parent: parent.id } : {}),
+      ...(after ? { after: after.id } : { start: true }),
+    });
 
     async function toggleItem(cardId, itemId) {
       const it = findItem(cardId, itemId);
-      if (!it || isTmp(itemId) || !notionReady()) return;
-      it.checked = !it.checked;
+      if (!it || !notionReady()) return;
+      const checked = it.checked = !it.checked;
       itemsChanged(cardId);
-      await boardWrite({ action: 'check_item', item: itemId, checked: it.checked }, 'check it',
-        () => { it.checked = !it.checked; itemsChanged(cardId); });
-      itemWriteAt[cardId] = Date.now();
+      await itemWrite(cardId, () => isTmp(it.id) ? null : boardWrite({ action: 'check_item', item: it.id, checked }, 'check it',
+        () => { it.checked = !checked; itemsChanged(cardId); }));
     }
 
-    // `after` is the id of the item the new one goes under; without it, the
-    // new item goes last. A card's adds run one at a time, so an item added
-    // under one that is still saving goes under its real Notion id.
-    const addChain = {};
-    async function addItem(cardId, text, rich = null, after = null) {
+    // The new item goes right under the item `anchorId` (or last), at
+    // `depth` (a sub-item when deeper than the line above).
+    async function addItem(cardId, text, rich = null, anchorId = null, depth = 0) {
       if (!notionReady()) return;
       const box = boardItems[cardId] || (boardItems[cardId] = { edited: null, items: [], other: 0 });
-      const temp = { id: 'tmp-' + Date.now(), text, rich: rich || undefined, checked: false };
-      const anchor = (after && box.items.find(i => i.id === after)) || box.items[box.items.length - 1] || null;
-      box.items.splice(anchor ? box.items.indexOf(anchor) + 1 : box.items.length, 0, temp);
+      const anchor = (anchorId && findItem(cardId, anchorId)) || box.items[box.items.length - 1] || null;
+      const at = anchor ? box.items.indexOf(anchor) + 1 : 0;
+      const d = clampDepth(box.items, at, depth);
+      const place = slotTarget(box.items, at, d);
+      const temp = { id: 'tmp-' + Date.now(), text, rich: rich || undefined, checked: false, depth: d };
+      box.items.splice(at, 0, temp);
       // An open new line under the anchor moves down under the new item.
-      if (draftLine && after && draftLine.after === after) draftLine.after = temp.id;
+      if (draftLine && anchor && realId(draftLine.after) === anchor.id) draftLine.after = temp.id;
       itemsChanged(cardId);
-      const write = async () => {
-        const r = await boardWrite({ action: 'add_item', id: cardId, text, rich, ...(anchor && !isTmp(anchor.id) ? { after: anchor.id } : {}) },
+      await itemWrite(cardId, async () => {
+        // A spot next to an item whose own add failed falls back to the end.
+        const ok = [place.parent, place.after].every(x => !x || !isTmp(x.id));
+        const r = await boardWrite({ action: 'add_item', id: cardId, text, rich, ...(ok ? placeBody(place) : {}) },
           'add the item', () => { box.items = box.items.filter(i => i !== temp); itemsChanged(cardId); });
         if (r && r.item) {
-          if (draftLine && draftLine.after === temp.id) draftLine.after = r.item.id;
+          movedTo[temp.id] = r.item.id;
           temp.id = r.item.id;
           itemsChanged(cardId);
         }
-      };
-      await (addChain[cardId] = (addChain[cardId] || Promise.resolve()).then(write));
+      });
     }
 
     async function renameItem(cardId, itemId, line) {
       const it = findItem(cardId, itemId);
       const text = line.text;
-      if (!it || isTmp(itemId) || (it.text === text && sameRich(it.rich, line.rich)) || !notionReady()) return;
+      if (!it || (it.text === text && sameRich(it.rich, line.rich)) || !notionReady()) return;
       const old = { text: it.text, rich: it.rich };
       it.text = text;
       it.rich = line.rich || undefined;
       itemsChanged(cardId);
-      await boardWrite({ action: 'rename_item', item: itemId, text, rich: line.rich }, 'rename the item', () => { Object.assign(it, old); itemsChanged(cardId); });
-      itemWriteAt[cardId] = Date.now();
+      await itemWrite(cardId, () => isTmp(it.id) ? null : boardWrite({ action: 'rename_item', item: it.id, text, rich: line.rich },
+        'rename the item', () => { Object.assign(it, old); itemsChanged(cardId); }));
     }
 
+    // Removing an item removes its sub-items too, as in Notion.
     async function deleteItem(cardId, itemId) {
       const box = boardItems[cardId];
       const it = findItem(cardId, itemId);
-      if (!box || !it || isTmp(itemId) || !notionReady()) return;
-      const at = box.items.indexOf(it);
-      box.items.splice(at, 1);
+      if (!box || !it || !notionReady()) return;
+      const before = box.items;
+      const gone = subtree(before, it);
+      box.items = before.filter(x => !gone.includes(x));
       itemsChanged(cardId);
-      await boardWrite({ action: 'delete_item', item: itemId }, 'remove the item',
-        () => { box.items.splice(at, 0, it); itemsChanged(cardId); });
-      itemWriteAt[cardId] = Date.now();
+      await itemWrite(cardId, () => isTmp(it.id) ? null : boardWrite({ action: 'delete_item', item: it.id }, 'remove the item',
+        () => { box.items = before; itemsChanged(cardId); }));
+    }
+
+    // Moves the item (with its sub-items) to a new spot: put before
+    // rest[at] at depth `d`, where `rest` is the list without it. Tab and
+    // Shift+Tab are moves too. Notion gets the item copied to the spot and
+    // the old one deleted; `adopt` items come along as its last sub-items.
+    async function relocateItem(cardId, it, at, d, adopt = []) {
+      const box = boardItems[cardId];
+      const before = box.items, depths = before.map(depthOf);
+      const sub = subtree(before, it);
+      const rest = before.filter(x => !sub.includes(x));
+      const place = slotTarget(rest, at, d);
+      const shift = d - depthOf(it);
+      sub.forEach(x => { x.depth = depthOf(x) + shift; });
+      rest.splice(at, 0, ...sub);
+      box.items = rest;
+      itemsChanged(cardId);
+      const undo = () => { before.forEach((x, i) => { x.depth = depths[i]; }); box.items = before; itemsChanged(cardId); };
+      await itemWrite(cardId, async () => {
+        if ([it, place.parent, place.after, ...adopt].some(x => x && isTmp(x.id))) { undo(); return; }
+        const r = await boardWrite({ action: 'move_item', id: cardId, item: it.id, ...placeBody(place),
+          ...(adopt.length ? { adopt: adopt.map(x => x.id) } : {}) }, 'move the item', undo);
+        if (r && r.ids) {
+          before.forEach(x => { const n = r.ids[x.id]; if (n) { movedTo[x.id] = n; x.id = n; } });
+          itemsChanged(cardId);
+        }
+      });
+    }
+    // Tab makes the item a sub-item of the item above it at its level; it
+    // goes last among that item's sub-items, which is where it already is.
+    // Shift+Tab moves it out a level, right after its parent, and the items
+    // below it under the same parent become its sub-items, as in Notion, so
+    // nothing changes place on screen.
+    function indentItem(cardId, itemId, dir) {
+      const it = findItem(cardId, itemId);
+      const list = boardItems[cardId]?.items || [];
+      if (!it || !notionReady()) return;
+      const i = list.indexOf(it), dep = depthOf(it);
+      if (dir > 0) {
+        if (slotTarget(list, i, dep).after) relocateItem(cardId, it, i, dep + 1);
+      } else if (dep > 0) {
+        const adopt = [];
+        for (let j = i + subtree(list, it).length; j < list.length && depthOf(list[j]) >= dep; j++) {
+          if (depthOf(list[j]) === dep) adopt.push(list[j]);
+        }
+        relocateItem(cardId, it, i, dep - 1, adopt);
+      }
     }
 
     // ----- Card panel: tap a card to rename it, move it, or edit its checklist.
     let panelCard = null;
-    let draftLine = null;   // { cardId, after }: the empty line Enter opened under an item
+    let draftLine = null;   // { cardId, after, depth }: the empty line Enter opened under an item
+    let newDepth = 0;       // depth of the "Add an item" line (Tab moves it in)
+    let itemDrag = null;    // an item being dragged in the card panel
     const panelEl = document.getElementById('cardPanel');
     function openCardPanel(id) {
       if (!boardCards.find(c => c.id === id)) return;
       panelCard = id;
       draftLine = null;
+      newDepth = 0;
       loadNotes(id);
       document.getElementById('cardModal').classList.add('active');
       renderCardPanel();
@@ -2875,19 +2982,27 @@
       panelCard = null;
       document.getElementById('cardModal').classList.remove('active');
     }
+    const GRIP = '<span class="grip" data-grip title="Drag to move" aria-hidden="true"><svg viewBox="0 0 10 16" width="10" height="16"><g fill="currentColor">'
+      + [3, 8, 13].map(y => `<circle cx="2.5" cy="${y}" r="1.3"/><circle cx="7.5" cy="${y}" r="1.3"/>`).join('') + '</g></svg></span>';
     function renderCardPanel() {
-      if (!panelCard) return;
+      if (!panelCard || itemDrag?.on) return;
       const c = boardCards.find(x => x.id === panelCard);
       if (!c) { closeCardPanel(); showMessage('That card was deleted in Notion.', 'error'); return; }
       // Redraw without losing what is being typed.
       const a = document.activeElement;
       const keep = a && panelEl.contains(a) && a.matches('.line, .nline')
         ? { sel: a.id ? '#' + a.id : a.matches('.nline') ? `.nline[data-k="${a.dataset.k}"]`
-              : `[data-item="${a.closest('[data-item]')?.dataset.item}"] .line`,
+              : `[data-item="${realId(a.closest('[data-item]')?.dataset.item)}"] .line`,
             html: a.innerHTML, ...selOffsets(a) } : null;
       const it = boardItems[c.id];
-      const draftAt = draftLine && draftLine.cardId === c.id ? draftLine.after : null;
-      const draftRow = `<div class="cp-item cp-newline"><span class="ck"></span><div class="line" id="cpDraft" contenteditable="true" role="textbox" enterkeyhint="next" aria-label="New checklist item"></div></div>`;
+      const list = it ? it.items : [];
+      const draftAt = draftLine && draftLine.cardId === c.id ? realId(draftLine.after) : null;
+      if (draftAt) {
+        const at = list.findIndex(i => i.id === draftAt) + 1 || list.length;
+        draftLine.depth = clampDepth(list, at, draftLine.depth || 0);
+      }
+      newDepth = clampDepth(list, list.length, newDepth);
+      const draftRow = `<div class="cp-item cp-newline" style="--d:${draftLine?.depth || 0}"><span class="ck"></span><div class="line" id="cpDraft" contenteditable="true" role="textbox" enterkeyhint="next" aria-label="New checklist item"></div></div>`;
       quietRender = true;
       panelEl.innerHTML = `
         <div class="cp-title line" id="cpTitle" contenteditable="true" role="textbox" aria-label="Card name">${nameHtml(c.title, c.rich)}</div>
@@ -2897,13 +3012,13 @@
         ${isDivider(c) ? '' : `
           <div class="cp-label">Checklist</div>
           <div class="cp-items">${it ? it.items.map(i => `
-            <div class="cp-item ${i.checked ? 'on' : ''}" data-item="${i.id}">
-              <button type="button" class="ck ${i.checked ? 'on' : ''}" data-act="check" aria-label="${i.checked ? 'Uncheck' : 'Check'}"></button>
+            <div class="cp-item ${i.checked ? 'on' : ''}" data-item="${i.id}" style="--d:${depthOf(i)}">
+              ${GRIP}<button type="button" class="ck ${i.checked ? 'on' : ''}" data-act="check" aria-label="${i.checked ? 'Uncheck' : 'Check'}"></button>
               <div class="line" data-act="text" contenteditable="true" role="textbox" aria-label="Checklist item">${richHtml(i.rich, i.text)}</div>
               <button type="button" class="del" data-act="del" title="Remove item">×</button>
             </div>${i.id === draftAt ? draftRow : ''}`).join('')
             + (draftAt && !it.items.some(i => i.id === draftAt) ? draftRow : '') : '<div class="hint">Loading the checklist…</div>'}</div>
-          <div class="cp-item cp-newline"><span class="ck"></span><div class="cp-new line" id="cpNew" contenteditable="true" role="textbox" data-placeholder="Add an item" enterkeyhint="next" aria-label="New checklist item"></div></div>
+          <div class="cp-item cp-newline" style="--d:${newDepth}"><span class="ck"></span><div class="cp-new line" id="cpNew" contenteditable="true" role="textbox" data-placeholder="Add an item" enterkeyhint="next" aria-label="New checklist item"></div></div>
           ${it && it.other ? '<div class="hint">This card has more in Notion. Open it there to see it.</div>' : ''}
           <div class="cp-label cp-notes-label">Notes</div>
           <div class="cp-notes" id="cpNotes">${notesHtml()}</div>`}
@@ -3010,18 +3125,38 @@
       const sel = selOffsets(t);
       if (wraps && ((e.key === 'ArrowUp' && sel.start > 0)
           || (e.key === 'ArrowDown' && sel.end < t.textContent.length))) return;
+      // Tab makes an item a sub-item; Shift+Tab moves it back out. On a new
+      // line it sets where the item will go. In the name, Tab works as usual.
+      if (e.key === 'Tab' && t.id !== 'cpTitle') {
+        e.preventDefault();
+        const dir = e.shiftKey ? -1 : 1;
+        if (t.dataset.act === 'text') indentItem(panelCard, t.closest('[data-item]').dataset.item, dir);
+        else if (t.id === 'cpDraft' && draftLine) { draftLine.depth = (draftLine.depth || 0) + dir; renderCardPanel(); }
+        else if (t.id === 'cpNew') { newDepth += dir; renderCardPanel(); }
+        return;
+      }
       if (e.key === 'Enter') {
         e.preventDefault();
         if (t.id === 'cpNew' || t.id === 'cpDraft') {
           const v = readLine(t);
-          if (v.text) { t.innerHTML = ''; addItem(panelCard, v.text, v.rich, t.id === 'cpDraft' ? draftLine?.after : null); }
+          if (v.text) {
+            t.innerHTML = '';
+            if (t.id === 'cpDraft') addItem(panelCard, v.text, v.rich, draftLine?.after, draftLine?.depth);
+            else addItem(panelCard, v.text, v.rich, null, newDepth);
+          }
         } else if (t.dataset.act === 'text') {
-          // Under the last item, the new-item line is already the next line.
-          const itemId = t.closest('[data-item]').dataset.item;
+          // The new line starts at the item's level, or as its first
+          // sub-item when it has some. Under the last item, the new-item
+          // line is already the next line.
           const list = boardItems[panelCard]?.items || [];
-          if (list[list.length - 1]?.id === itemId) focusLine(panelEl.querySelector('#cpNew'));
-          else {
-            draftLine = { cardId: panelCard, after: itemId };
+          const item = findItem(panelCard, t.closest('[data-item]').dataset.item);
+          const i = list.indexOf(item);
+          if (i === list.length - 1) {
+            newDepth = depthOf(item);
+            renderCardPanel();
+            focusLine(panelEl.querySelector('#cpNew'));
+          } else if (item) {
+            draftLine = { cardId: panelCard, after: item.id, depth: Math.max(depthOf(item), depthOf(list[i + 1])) };
             renderCardPanel();
             focusLine(panelEl.querySelector('#cpDraft'));
           }
@@ -3044,17 +3179,89 @@
       const t = e.target, id = panelCard, v = readLine(t);
       if (t.id === 'cpTitle') setTimeout(() => renameCard(id, v), 0);
       else if (t.id === 'cpNew') {
-        if (v.text) { t.innerHTML = ''; setTimeout(() => addItem(id, v.text, v.rich), 0); }
+        const depth = newDepth;
+        newDepth = 0;   // a new visit to this line starts at the top level
+        if (v.text) { t.innerHTML = ''; setTimeout(() => addItem(id, v.text, v.rich, null, depth), 0); }
+        else if (depth) setTimeout(renderCardPanel, 0);
       } else if (t.id === 'cpDraft') {
         // Typed text becomes an item in that spot; an empty line just goes away.
-        const after = draftLine && draftLine.after;
+        const { after, depth } = draftLine || {};
         draftLine = null;
-        setTimeout(() => v.text ? addItem(id, v.text, v.rich, after) : renderCardPanel(), 0);
+        setTimeout(() => v.text ? addItem(id, v.text, v.rich, after, depth) : renderCardPanel(), 0);
       } else if (t.dataset.act === 'text') {
+        // An emptied item is removed, unless it has sub-items: then its
+        // name comes back, so clearing a name never removes a group.
         const itemId = t.closest('[data-item]').dataset.item;
-        setTimeout(() => v.text ? renameItem(id, itemId, v) : deleteItem(id, itemId), 0);
+        const it = findItem(id, itemId), list = boardItems[id]?.items || [];
+        setTimeout(() => v.text ? renameItem(id, itemId, v)
+          : it && subtree(list, it).length > 1 ? renderCardPanel() : deleteItem(id, itemId), 0);
       }
     });
+
+    // Drag an item by its grip (the dots left of its box, shown on hover) to
+    // any spot in the list; its sub-items come along. Moving the pointer
+    // right or left while dragging sets how deep it lands, as in Notion.
+    const INDENT = 24;
+    let afterItemDrag = false;   // the click that ends a drag does not close the panel
+    panelEl.addEventListener('pointerdown', (e) => {
+      const g = e.target.closest && e.target.closest('[data-grip]');
+      if (!g || e.button !== 0 || !panelCard) return;
+      const it = findItem(panelCard, g.closest('[data-item]').dataset.item);
+      if (!it) return;
+      e.preventDefault();
+      // A line being typed in saves first, so the move takes its new text.
+      const a = document.activeElement;
+      if (a && panelEl.contains(a) && a.matches('.line, .nline')) a.blur();
+      itemDrag = { cardId: panelCard, it, x0: e.clientX, y0: e.clientY, on: false, slot: null };
+    });
+    window.addEventListener('pointermove', (e) => {
+      const d = itemDrag;
+      if (!d) return;
+      if (!d.on) {
+        if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 4) return;
+        d.on = true;
+        panelEl.classList.add('cp-dragging');
+      }
+      const holder = panelEl.querySelector('.cp-items');
+      const list = boardItems[d.cardId]?.items || [];
+      const sub = subtree(list, d.it);
+      const rest = list.filter(x => !sub.includes(x));
+      const rowOf = x => panelEl.querySelector(`[data-item="${x.id}"]`);
+      sub.forEach(x => rowOf(x)?.classList.add('dragging'));
+      const rows = rest.map(x => rowOf(x)?.getBoundingClientRect());
+      if (!holder || rows.some(r => !r)) return;
+      let at = 0;
+      while (at < rest.length && e.clientY > rows[at].top + rows[at].height / 2) at++;
+      const depth = clampDepth(rest, at, depthOf(d.it) + Math.round((e.clientX - d.x0) / INDENT));
+      d.slot = { at, depth };
+      // A line shows where it will land, and how deep.
+      const box = holder.getBoundingClientRect();
+      const y = at < rest.length ? rows[at].top : at ? rows[at - 1].bottom : box.top;
+      let mark = holder.querySelector('.cp-drop');
+      if (!mark) { mark = document.createElement('div'); mark.className = 'cp-drop'; holder.appendChild(mark); }
+      mark.style.top = (y - box.top - 1) + 'px';
+      mark.style.left = (depth * INDENT) + 'px';
+      // Near the panel's top or bottom edge, the panel scrolls.
+      const pr = panelEl.getBoundingClientRect();
+      if (e.clientY < pr.top + 40) panelEl.scrollTop -= 12;
+      else if (e.clientY > pr.bottom - 40) panelEl.scrollTop += 12;
+    });
+    function endItemDrag(drop) {
+      const d = itemDrag;
+      if (!d) return;
+      itemDrag = null;
+      panelEl.classList.remove('cp-dragging');
+      panelEl.querySelector('.cp-drop')?.remove();
+      panelEl.querySelectorAll('.cp-item.dragging').forEach(r => r.classList.remove('dragging'));
+      if (!d.on) return;
+      afterItemDrag = true;
+      setTimeout(() => { afterItemDrag = false; }, 0);
+      const i = (boardItems[d.cardId]?.items || []).indexOf(d.it);
+      if (drop && d.slot && i >= 0 && (d.slot.at !== i || d.slot.depth !== depthOf(d.it))) relocateItem(d.cardId, d.it, d.slot.at, d.slot.depth);
+      else renderCardPanel();
+    }
+    window.addEventListener('pointerup', () => endItemDrag(true));
+    window.addEventListener('pointercancel', () => endItemDrag(false));
 
     // ----- Notes: free lines under the checklist that never show on the card.
     // They live in a "Notes" toggle in the card's Notion page, so the Notion
@@ -3684,7 +3891,7 @@
 
     window.addEventListener('click', (e) => {
       if (e.target.id === 'tripModal') closeModal();
-      if (e.target.id === 'cardModal') closeCardPanel();
+      if (e.target.id === 'cardModal' && !afterItemDrag) closeCardPanel();
     });
 
     // Esc closes the trip editor or a board card; the arrow keys move a week
