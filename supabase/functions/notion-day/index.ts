@@ -314,10 +314,12 @@ Deno.serve(async (req) => {
     if (action === "add_item") {
       const t = String(b.text || "").trim();
       if (!t) return json({ error: "bad_request" }, 400);
-      const res = await notion(token, `blocks/${need(b.id, "id")}/children`, "PATCH", {
-        children: [{ object: "block", type: "to_do", to_do: { rich_text: richText(b.rich, t), checked: false } }],
-      });
-      const blk = res.results[res.results.length - 1];
+      // `after` (an item id) puts the new item right below that item;
+      // without it the item goes at the end of the page.
+      const body: any = { children: [{ object: "block", type: "to_do", to_do: { rich_text: richText(b.rich, t), checked: false } }] };
+      if (b.after) body.position = { type: "after_block", after_block: { id: need(b.after, "after") } };
+      const res = await notion(token, `blocks/${need(b.id, "id")}/children`, "PATCH", body);
+      const blk = b.after ? res.results[0] : res.results[res.results.length - 1];
       return json({ item: { id: blk.id, text: plain(blk.to_do.rich_text), rich: segs(blk.to_do.rich_text), checked: false } });
     }
 

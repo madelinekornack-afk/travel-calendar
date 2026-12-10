@@ -2801,15 +2801,29 @@
       itemWriteAt[cardId] = Date.now();
     }
 
-    async function addItem(cardId, text, rich = null) {
+    // `after` is the id of the item the new one goes under; without it, the
+    // new item goes last. A card's adds run one at a time, so an item added
+    // under one that is still saving goes under its real Notion id.
+    const addChain = {};
+    async function addItem(cardId, text, rich = null, after = null) {
       if (!notionReady()) return;
       const box = boardItems[cardId] || (boardItems[cardId] = { edited: null, items: [], other: 0 });
       const temp = { id: 'tmp-' + Date.now(), text, rich: rich || undefined, checked: false };
-      box.items.push(temp);
+      const anchor = (after && box.items.find(i => i.id === after)) || box.items[box.items.length - 1] || null;
+      box.items.splice(anchor ? box.items.indexOf(anchor) + 1 : box.items.length, 0, temp);
+      // An open new line under the anchor moves down under the new item.
+      if (draftLine && after && draftLine.after === after) draftLine.after = temp.id;
       itemsChanged(cardId);
-      const r = await boardWrite({ action: 'add_item', id: cardId, text, rich }, 'add the item',
-        () => { box.items = box.items.filter(i => i !== temp); itemsChanged(cardId); });
-      if (r && r.item) { temp.id = r.item.id; itemsChanged(cardId); }
+      const write = async () => {
+        const r = await boardWrite({ action: 'add_item', id: cardId, text, rich, ...(anchor && !isTmp(anchor.id) ? { after: anchor.id } : {}) },
+          'add the item', () => { box.items = box.items.filter(i => i !== temp); itemsChanged(cardId); });
+        if (r && r.item) {
+          if (draftLine && draftLine.after === temp.id) draftLine.after = r.item.id;
+          temp.id = r.item.id;
+          itemsChanged(cardId);
+        }
+      };
+      await (addChain[cardId] = (addChain[cardId] || Promise.resolve()).then(write));
     }
 
     async function renameItem(cardId, itemId, line) {
@@ -2838,10 +2852,12 @@
 
     // ----- Card panel: tap a card to rename it, move it, or edit its checklist.
     let panelCard = null;
+    let draftLine = null;   // { cardId, after }: the empty line Enter opened under an item
     const panelEl = document.getElementById('cardPanel');
     function openCardPanel(id) {
       if (!boardCards.find(c => c.id === id)) return;
       panelCard = id;
+      draftLine = null;
       loadNotes(id);
       document.getElementById('cardModal').classList.add('active');
       renderCardPanel();
@@ -2870,6 +2886,8 @@
               : `[data-item="${a.closest('[data-item]')?.dataset.item}"] .line`,
             html: a.innerHTML, ...selOffsets(a) } : null;
       const it = boardItems[c.id];
+      const draftAt = draftLine && draftLine.cardId === c.id ? draftLine.after : null;
+      const draftRow = `<div class="cp-item cp-newline"><span class="ck"></span><div class="line" id="cpDraft" contenteditable="true" role="textbox" enterkeyhint="next" aria-label="New checklist item"></div></div>`;
       quietRender = true;
       panelEl.innerHTML = `
         <div class="cp-title line" id="cpTitle" contenteditable="true" role="textbox" aria-label="Card name">${nameHtml(c.title, c.rich)}</div>
@@ -2883,7 +2901,8 @@
               <button type="button" class="ck ${i.checked ? 'on' : ''}" data-act="check" aria-label="${i.checked ? 'Uncheck' : 'Check'}"></button>
               <div class="line" data-act="text" contenteditable="true" role="textbox" aria-label="Checklist item">${richHtml(i.rich, i.text)}</div>
               <button type="button" class="del" data-act="del" title="Remove item">×</button>
-            </div>`).join('') : '<div class="hint">Loading the checklist…</div>'}</div>
+            </div>${i.id === draftAt ? draftRow : ''}`).join('')
+            + (draftAt && !it.items.some(i => i.id === draftAt) ? draftRow : '') : '<div class="hint">Loading the checklist…</div>'}</div>
           <div class="cp-item cp-newline"><span class="ck"></span><div class="cp-new line" id="cpNew" contenteditable="true" role="textbox" data-placeholder="Add an item" enterkeyhint="next" aria-label="New checklist item"></div></div>
           ${it && it.other ? '<div class="hint">This card has more in Notion. Open it there to see it.</div>' : ''}
           <div class="cp-label cp-notes-label">Notes</div>
@@ -2965,8 +2984,10 @@
       }
     });
     // The title, the items and the new-item line work like lines of a note:
-    // Enter or Shift+Enter goes to a new checklist line, Backspace on an
-    // empty line goes back (an emptied item is removed), arrows move between.
+    // Enter or Shift+Enter in an item opens a new line right under it (her
+    // ask 2026-12-09); in the title it goes to the new-item line at the end.
+    // Backspace on an empty line goes back (an emptied item is removed),
+    // arrows move between.
     function focusLine(el) {
       if (!el) return;
       el.focus();
@@ -2991,12 +3012,22 @@
           || (e.key === 'ArrowDown' && sel.end < t.textContent.length))) return;
       if (e.key === 'Enter') {
         e.preventDefault();
-        if (t.id === 'cpNew') {
+        if (t.id === 'cpNew' || t.id === 'cpDraft') {
           const v = readLine(t);
-          if (v.text) { t.innerHTML = ''; addItem(panelCard, v.text, v.rich); }
+          if (v.text) { t.innerHTML = ''; addItem(panelCard, v.text, v.rich, t.id === 'cpDraft' ? draftLine?.after : null); }
+        } else if (t.dataset.act === 'text') {
+          // Under the last item, the new-item line is already the next line.
+          const itemId = t.closest('[data-item]').dataset.item;
+          const list = boardItems[panelCard]?.items || [];
+          if (list[list.length - 1]?.id === itemId) focusLine(panelEl.querySelector('#cpNew'));
+          else {
+            draftLine = { cardId: panelCard, after: itemId };
+            renderCardPanel();
+            focusLine(panelEl.querySelector('#cpDraft'));
+          }
         } else focusLine(panelEl.querySelector('#cpNew') || t);
       } else if (at > 0 && (e.key === 'ArrowUp'
-          || (e.key === 'Backspace' && !t.textContent && (t.id === 'cpNew' || t.dataset.act === 'text')))) {
+          || (e.key === 'Backspace' && !t.textContent && (t.id === 'cpNew' || t.id === 'cpDraft' || t.dataset.act === 'text')))) {
         e.preventDefault();
         focusLine(lines[at - 1]);
       } else if (e.key === 'ArrowDown' && at >= 0 && at < lines.length - 1) {
@@ -3014,6 +3045,11 @@
       if (t.id === 'cpTitle') setTimeout(() => renameCard(id, v), 0);
       else if (t.id === 'cpNew') {
         if (v.text) { t.innerHTML = ''; setTimeout(() => addItem(id, v.text, v.rich), 0); }
+      } else if (t.id === 'cpDraft') {
+        // Typed text becomes an item in that spot; an empty line just goes away.
+        const after = draftLine && draftLine.after;
+        draftLine = null;
+        setTimeout(() => v.text ? addItem(id, v.text, v.rich, after) : renderCardPanel(), 0);
       } else if (t.dataset.act === 'text') {
         const itemId = t.closest('[data-item]').dataset.item;
         setTimeout(() => v.text ? renameItem(id, itemId, v) : deleteItem(id, itemId), 0);
