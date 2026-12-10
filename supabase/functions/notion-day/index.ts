@@ -9,6 +9,8 @@
 // restore it) and a checklist inside each card. Checklist items are Notion
 // to-do blocks in the card's page, so the Notion app shows the same list
 // when the card is opened.
+// Sub-items (2026-12-09): to-dos nested in to-dos come back with a `depth`;
+// `move_item` reorders and indents (copy to the new spot, then delete).
 // Bold (2026-12-08): names and items carry `rich`, a list of { t, b } pieces
 // (text, bold), when any part is bold; rename, add_item and rename_item take
 // it back, so Cmd+B in the calendar shows as bold in Notion.
@@ -126,15 +128,74 @@ async function query(token: string, filter: unknown) {
   return out.map(card);
 }
 
-// The checklist is the card page's top-level to-do blocks. Other blocks
-// (notes, images) stay in Notion; `other` counts them so the page can say so.
+// The checklist is the card page's to-do blocks: top-level ones and the
+// sub-items nested in them (made with Tab, 2026-12-09), as one list in page
+// order where `depth` 0 is top level. Other blocks (notes, images) stay in
+// Notion; `other` counts them so the page can say so.
 async function items(token: string, pageId: string) {
-  const res = await notion(token, `blocks/${pageId}/children?page_size=100`, "GET");
-  const list = res.results.filter((b: any) => b.type === "to_do" && !b.in_trash);
-  return {
-    items: list.map((b: any) => ({ id: b.id, text: plain(b.to_do.rich_text), rich: segs(b.to_do.rich_text), checked: !!b.to_do.checked })),
-    other: res.results.filter((b: any) => b.type !== "to_do" && !isNotesBox(b)).length,
+  const out: any[] = [];
+  let other = 0;
+  const walk = async (id: string, depth: number) => {
+    for (const b of await kidsOf(token, id)) {
+      if (b.type !== "to_do") { if (depth || !isNotesBox(b)) other++; continue; }
+      out.push({ id: b.id, text: plain(b.to_do.rich_text), rich: segs(b.to_do.rich_text), checked: !!b.to_do.checked, depth });
+      if (b.has_children && depth < 5) await walk(b.id, depth + 1);
+    }
   };
+  await walk(pageId, 0);
+  return { items: out, other };
+}
+
+// Where an added or moved item goes: under `parent` (an item, for a
+// sub-item; else the page `id`), right below the item `after`, first when
+// `start` is set, or else at the end (no `position`).
+function placeOf(b: any) {
+  const parent = b.parent ? need(b.parent, "parent") : need(b.id, "id");
+  const position = b.after ? { type: "after_block", after_block: { id: need(b.after, "after") } }
+    : b.start ? { type: "start" } : null;
+  return { parent, position };
+}
+
+// ----- Moving items (drag, Tab and Shift+Tab) -----
+// Notion cannot move a block, so an item moves by copying it, with its
+// sub-items, to the new spot and then deleting the original. Text keeps its
+// bold, links, mentions and colors; checked items stay checked.
+const COPYABLE = ["to_do", "paragraph", "bulleted_list_item", "numbered_list_item", "quote", "toggle"];
+async function readTree(token: string, blk: any): Promise<any> {
+  if (!COPYABLE.includes(blk.type)) {
+    throw new NotionError("it holds a block the calendar cannot copy; move it in Notion", 400, "bad_request");
+  }
+  const kids = [];
+  if (blk.has_children) for (const k of await kidsOf(token, blk.id)) kids.push(await readTree(token, k));
+  return { blk, kids };
+}
+function copyRich(rt: any[] = []) {
+  return rt.map((x: any) => {
+    const annotations = x.annotations;
+    if (x.type === "text") return { type: "text", text: { content: x.text.content, link: x.text.link }, annotations };
+    if (x.type === "equation") return { type: "equation", equation: { expression: x.equation.expression }, annotations };
+    const m = x.mention || {};
+    if (["page", "database", "date"].includes(m.type)) return { type: "mention", mention: { type: m.type, [m.type]: m[m.type] }, annotations };
+    if (m.type === "user" && m.user?.id) return { type: "mention", mention: { type: "user", user: { id: m.user.id } }, annotations };
+    return { type: "text", text: { content: x.plain_text || "", link: x.href ? { url: x.href } : null }, annotations };
+  });
+}
+function blockOf(node: any) {
+  const type = node.blk.type, d = node.blk[type];
+  const body: any = { rich_text: copyRich(d.rich_text), color: d.color || "default" };
+  if (type === "to_do") body.checked = !!d.checked;
+  return { object: "block", type, [type]: body };
+}
+// Writes `nodes` under `parentId` (at `position`, or the end) and records
+// each old block id -> new block id in `ids`.
+async function writeTree(token: string, parentId: string, nodes: any[], position: any, ids: Record<string, string>) {
+  const res = await notion(token, `blocks/${parentId}/children`, "PATCH",
+    { children: nodes.map(blockOf), ...(position ? { position } : {}) });
+  const made = position ? res.results.slice(0, nodes.length) : res.results.slice(-nodes.length);
+  for (let i = 0; i < nodes.length; i++) {
+    ids[nodes[i].blk.id] = made[i].id;
+    if (nodes[i].kids.length) await writeTree(token, made[i].id, nodes[i].kids, null, ids);
+  }
 }
 
 // ----- Notes: the lines inside the card page's "Notes" toggle -----
@@ -314,13 +375,36 @@ Deno.serve(async (req) => {
     if (action === "add_item") {
       const t = String(b.text || "").trim();
       if (!t) return json({ error: "bad_request" }, 400);
-      // `after` (an item id) puts the new item right below that item;
-      // without it the item goes at the end of the page.
-      const body: any = { children: [{ object: "block", type: "to_do", to_do: { rich_text: richText(b.rich, t), checked: false } }] };
-      if (b.after) body.position = { type: "after_block", after_block: { id: need(b.after, "after") } };
-      const res = await notion(token, `blocks/${need(b.id, "id")}/children`, "PATCH", body);
-      const blk = b.after ? res.results[0] : res.results[res.results.length - 1];
+      // The new item goes where `parent`, `after` and `start` say (placeOf).
+      const { parent, position } = placeOf(b);
+      const res = await notion(token, `blocks/${parent}/children`, "PATCH", {
+        children: [{ object: "block", type: "to_do", to_do: { rich_text: richText(b.rich, t), checked: false } }],
+        ...(position ? { position } : {}),
+      });
+      const blk = position ? res.results[0] : res.results[res.results.length - 1];
       return json({ item: { id: blk.id, text: plain(blk.to_do.rich_text), rich: segs(blk.to_do.rich_text), checked: false } });
+    }
+
+    // Move an item, with its sub-items, under `parent` (an item, or the page
+    // when unset): right below `after`, first when `start` is set, or last.
+    // `adopt` lists items that come along as its last sub-items (Shift+Tab
+    // takes the items below it, as Notion does, so the order stays put).
+    // Returns { ids: { old id: new id } } for every copied block.
+    if (action === "move_item") {
+      const item = await notion(token, `blocks/${need(b.item, "item")}`, "GET");
+      if (item.type !== "to_do") return json({ error: "bad item" }, 400);
+      const tree = await readTree(token, item);
+      const adopt: any[] = [];
+      for (const id of Array.isArray(b.adopt) ? b.adopt.slice(0, 50) : []) {
+        adopt.push(await readTree(token, await notion(token, `blocks/${need(id, "adopt")}`, "GET")));
+      }
+      tree.kids.push(...adopt);
+      const { parent, position } = placeOf(b);
+      const ids: Record<string, string> = {};
+      await writeTree(token, parent, [tree], position, ids);
+      await notion(token, `blocks/${item.id}`, "DELETE");
+      for (const a of adopt) await notion(token, `blocks/${a.blk.id}`, "DELETE");
+      return json({ ids });
     }
 
     if (action === "check_item") {
