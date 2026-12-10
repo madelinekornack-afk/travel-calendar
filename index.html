@@ -547,6 +547,7 @@
     .dp-foot button { flex: 1; padding: 4px 0; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink-soft); font-size: 12px; cursor: pointer; }
     .dp-foot button:hover { border-color: var(--muted); color: var(--ink); }
     .bcard .bmeta:empty { display: none; }
+    .bcard .checks + .bmeta { margin-top: 5px; }
     .bcard .bmeta .at { color: var(--accent); }
     .bcard .bx { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border: none; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; opacity: 0; }
     .bcard:hover .bx { opacity: 1; }
@@ -563,6 +564,8 @@
     .checks { list-style: none; margin-top: 5px; }
     .checks li { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 1.35; padding: 1px 0; margin-left: calc(var(--d, 0) * 14px); }
     .checks li.on span { text-decoration: line-through; color: var(--muted); }
+    .checks li.grey span { color: var(--muted); }
+    .checks li.grey .ck { opacity: .55; }
     .ck { flex: 0 0 auto; width: 14px; height: 14px; margin-top: 1px; padding: 0; border: 1.5px solid var(--muted); border-radius: 3px; background: #fff; cursor: pointer; color: #fff; font-size: 10px; line-height: 11px; text-align: center; }
     .ck.on { background: var(--ink-soft); border-color: var(--ink-soft); }
     .ck.on::after { content: '✓'; }
@@ -613,6 +616,14 @@
     .cp-item .line { flex: 1; min-width: 0; border-bottom: 1px solid transparent; font-size: 14px; line-height: 1.35; color: var(--ink); padding: 3px 0; }
     .cp-item .line:focus { border-bottom-color: var(--line); }
     .cp-item.on .line { text-decoration: line-through; color: var(--muted); }
+    .cp-item.grey .line { color: var(--muted); }
+    .cp-item.grey .ck { opacity: .55; }
+    /* Grey toggle: an hourglass beside the ×, shown on hover. */
+    .cp-item .wait { border: none; background: none; color: var(--muted); cursor: pointer; width: 20px; height: 22px; margin-top: 1px;
+      display: flex; align-items: center; justify-content: center; opacity: 0; }
+    .cp-item:hover .wait, .cp-item .wait:focus-visible { opacity: .8; }
+    .cp-item .wait:hover { color: var(--ink); }
+    @media (hover: none) { .cp-item .wait { opacity: .4; } }
     .cp-item .del { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 15px; width: 22px; margin-top: 2px; }
     .cp-item .del:hover { color: var(--ink); }
     .cp-newline .ck { cursor: default; opacity: .45; }
@@ -2421,8 +2432,8 @@
       return `
         <div class="bcard ${boardColor(c)}${tmp ? ' tmp' : ''}" ${attrs}>
           <div class="bt">${nameHtml(c.title || 'Untitled', c.rich)}</div>
+          ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}${i.grey ? ' grey' : ''}" style="--d:${depthOf(i)}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${richHtml(i.rich, i.text)}</span></li>`).join('')}</ul>` : ''}
           <div class="bmeta">${date && !tmp ? `<button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${date}</button>` : date ? `<span>${date}</span>` : ''}${at}</div>
-          ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}" style="--d:${depthOf(i)}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${richHtml(i.rich, i.text)}</span></li>`).join('')}</ul>` : ''}
           ${tmp ? '' : `<button class="bx" data-del="${c.id}" title="Delete card">×</button>`}
         </div>`;
     }
@@ -2855,6 +2866,17 @@
         () => { it.checked = !checked; itemsChanged(cardId); }));
     }
 
+    // Grey marks an item she cannot start yet (waiting on something else).
+    // It is gray text on the to-do in Notion, so Notion shows it grey too.
+    async function greyItem(cardId, itemId) {
+      const it = findItem(cardId, itemId);
+      if (!it || !notionReady()) return;
+      const grey = it.grey = !it.grey;
+      itemsChanged(cardId);
+      await itemWrite(cardId, () => isTmp(it.id) ? null : boardWrite({ action: 'grey_item', item: it.id, grey }, 'grey it',
+        () => { it.grey = !grey; itemsChanged(cardId); }));
+    }
+
     // The new item goes right under the item `anchorId` (or last), at
     // `depth` (a sub-item when deeper than the line above).
     async function addItem(cardId, text, rich = null, anchorId = null, depth = 0) {
@@ -2984,6 +3006,8 @@
     }
     const GRIP = '<span class="grip" data-grip title="Drag to move" aria-hidden="true"><svg viewBox="0 0 10 16" width="10" height="16"><g fill="currentColor">'
       + [3, 8, 13].map(y => `<circle cx="2.5" cy="${y}" r="1.3"/><circle cx="7.5" cy="${y}" r="1.3"/>`).join('') + '</g></svg></span>';
+    const HOURGLASS = '<svg viewBox="0 0 12 14" width="11" height="13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      + '<path d="M2 1h8M2 13h8M3 1c0 3.5 6 3.5 6 6s-6 2.5-6 6M9 1c0 3.5-6 3.5-6 6s6 2.5 6 6"/></svg>';
     function renderCardPanel() {
       if (!panelCard || itemDrag?.on) return;
       const c = boardCards.find(x => x.id === panelCard);
@@ -3012,9 +3036,10 @@
         ${isDivider(c) ? '' : `
           <div class="cp-label">Checklist</div>
           <div class="cp-items">${it ? it.items.map(i => `
-            <div class="cp-item ${i.checked ? 'on' : ''}" data-item="${i.id}" style="--d:${depthOf(i)}">
+            <div class="cp-item ${i.checked ? 'on' : ''}${i.grey ? ' grey' : ''}" data-item="${i.id}" style="--d:${depthOf(i)}">
               ${GRIP}<button type="button" class="ck ${i.checked ? 'on' : ''}" data-act="check" aria-label="${i.checked ? 'Uncheck' : 'Check'}"></button>
               <div class="line" data-act="text" contenteditable="true" role="textbox" aria-label="Checklist item">${richHtml(i.rich, i.text)}</div>
+              <button type="button" class="wait" data-act="grey" title="${i.grey ? 'Not waiting any more' : 'Grey out: waiting on something'}">${HOURGLASS}</button>
               <button type="button" class="del" data-act="del" title="Remove item">×</button>
             </div>${i.id === draftAt ? draftRow : ''}`).join('')
             + (draftAt && !it.items.some(i => i.id === draftAt) ? draftRow : '') : '<div class="hint">Loading the checklist…</div>'}</div>
@@ -3081,6 +3106,7 @@
       const act = e.target.closest('[data-act]')?.dataset.act;
       const itemId = e.target.closest('[data-item]')?.dataset.item;
       if (act === 'check') toggleItem(id, itemId);
+      else if (act === 'grey') greyItem(id, itemId);
       else if (act === 'del') deleteItem(id, itemId);
       else if (act === 'delete-card') deleteCard(id);
       else if (act === 'close') closeCardPanel();

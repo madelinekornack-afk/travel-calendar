@@ -11,6 +11,8 @@
 // when the card is opened.
 // Sub-items (2026-12-09): to-dos nested in to-dos come back with a `depth`;
 // `move_item` reorders and indents (copy to the new spot, then delete).
+// Grey items (2026-12-09): an item she cannot start yet is a to-do with gray
+// text in Notion; it comes back with `grey`, and `grey_item` sets it.
 // Bold (2026-12-08): names and items carry `rich`, a list of { t, b } pieces
 // (text, bold), when any part is bold; rename, add_item and rename_item take
 // it back, so Cmd+B in the calendar shows as bold in Notion.
@@ -138,7 +140,8 @@ async function items(token: string, pageId: string) {
   const walk = async (id: string, depth: number) => {
     for (const b of await kidsOf(token, id)) {
       if (b.type !== "to_do") { if (depth || !isNotesBox(b)) other++; continue; }
-      out.push({ id: b.id, text: plain(b.to_do.rich_text), rich: segs(b.to_do.rich_text), checked: !!b.to_do.checked, depth });
+      out.push({ id: b.id, text: plain(b.to_do.rich_text), rich: segs(b.to_do.rich_text), checked: !!b.to_do.checked, depth,
+        grey: String(b.to_do.color || "").startsWith("gray") || undefined });
       if (b.has_children && depth < 5) await walk(b.id, depth + 1);
     }
   };
@@ -409,6 +412,11 @@ Deno.serve(async (req) => {
 
     if (action === "check_item") {
       await notion(token, `blocks/${need(b.item, "item")}`, "PATCH", { to_do: { checked: !!b.checked } });
+      return json({ ok: true });
+    }
+
+    if (action === "grey_item") {
+      await notion(token, `blocks/${need(b.item, "item")}`, "PATCH", { to_do: { color: b.grey ? "gray" : "default" } });
       return json({ ok: true });
     }
 
