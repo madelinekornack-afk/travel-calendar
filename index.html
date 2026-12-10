@@ -566,6 +566,14 @@
     .checks li.on span { text-decoration: line-through; color: var(--muted); }
     .checks li.grey span { color: var(--muted); }
     .checks li.grey .ck { opacity: .55; }
+    /* Grey toggle on a card line: the hourglass at the line's end, on hover.
+       It takes the card's own color so it covers the text under it. */
+    .checks, .checks li { background: inherit; }
+    .checks li { position: relative; }
+    .checks li .wait { position: absolute; right: -4px; top: 0; width: 20px; height: 17px; padding: 0; border: none; border-radius: 4px;
+      background: inherit; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: 0; }
+    .checks li:hover .wait, .checks li .wait:focus-visible { opacity: .9; }
+    .checks li .wait:hover { color: var(--ink); }
     .ck { flex: 0 0 auto; width: 14px; height: 14px; margin-top: 1px; padding: 0; border: 1.5px solid var(--muted); border-radius: 3px; background: #fff; cursor: pointer; color: #fff; font-size: 10px; line-height: 11px; text-align: center; }
     .ck.on { background: var(--ink-soft); border-color: var(--ink-soft); }
     .ck.on::after { content: '✓'; }
@@ -2421,6 +2429,9 @@
       return { text: clean.map(p => p.t).join(''), rich: clean.some(p => p.b) ? clean : null };
     }
 
+    // The grey toggle's icon, on card lines and in the card panel.
+    const HOURGLASS = '<svg viewBox="0 0 12 14" width="11" height="13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      + '<path d="M2 1h8M2 13h8M3 1c0 3.5 6 3.5 6 6s-6 2.5-6 6M9 1c0 3.5-6 3.5-6 6s6 2.5 6 6"/></svg>';
     function cardHtml(c, block) {
       const tmp = isTmp(c.id);
       const attrs = tmp ? '' : `data-card="${c.id}"`;
@@ -2432,7 +2443,7 @@
       return `
         <div class="bcard ${boardColor(c)}${tmp ? ' tmp' : ''}" ${attrs}>
           <div class="bt">${nameHtml(c.title || 'Untitled', c.rich)}</div>
-          ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}${i.grey ? ' grey' : ''}" style="--d:${depthOf(i)}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${richHtml(i.rich, i.text)}</span></li>`).join('')}</ul>` : ''}
+          ${list.length ? `<ul class="checks">${list.map(i => `<li class="${i.checked ? 'on' : ''}${i.grey ? ' grey' : ''}" style="--d:${depthOf(i)}"><button class="ck ${i.checked ? 'on' : ''}" data-check="${i.id}" data-of="${c.id}" aria-label="${i.checked ? 'Uncheck' : 'Check'} ${escapeHtml(i.text)}"></button><span>${richHtml(i.rich, i.text)}</span>${tmp ? '' : `<button class="wait" data-grey="${i.id}" data-of="${c.id}" title="${i.grey ? 'Not waiting any more' : 'Grey out: waiting on something'}">${HOURGLASS}</button>`}</li>`).join('')}</ul>` : ''}
           <div class="bmeta">${date && !tmp ? `<button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${date}</button>` : date ? `<span>${date}</span>` : ''}${at}</div>
           ${tmp ? '' : `<button class="bx" data-del="${c.id}" title="Delete card">×</button>`}
         </div>`;
@@ -3006,8 +3017,6 @@
     }
     const GRIP = '<span class="grip" data-grip title="Drag to move" aria-hidden="true"><svg viewBox="0 0 10 16" width="10" height="16"><g fill="currentColor">'
       + [3, 8, 13].map(y => `<circle cx="2.5" cy="${y}" r="1.3"/><circle cx="7.5" cy="${y}" r="1.3"/>`).join('') + '</g></svg></span>';
-    const HOURGLASS = '<svg viewBox="0 0 12 14" width="11" height="13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-      + '<path d="M2 1h8M2 13h8M3 1c0 3.5 6 3.5 6 6s-6 2.5-6 6M9 1c0 3.5-6 3.5-6 6s6 2.5 6 6"/></svg>';
     function renderCardPanel() {
       if (!panelCard || itemDrag?.on) return;
       const c = boardCards.find(x => x.id === panelCard);
@@ -3544,6 +3553,8 @@
       if (add) { openAdd(add.dataset.add); return; }
       const ck = e.target.closest('[data-check]');
       if (ck) { toggleItem(ck.dataset.of, ck.dataset.check); return; }
+      const gr = e.target.closest('[data-grey]');
+      if (gr) { greyItem(gr.dataset.of, gr.dataset.grey); return; }
       const del = e.target.closest('[data-del]');
       if (del) { deleteCard(del.dataset.del); return; }
       // A click on an empty spot in a column opens its add box, as + does,
