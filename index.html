@@ -652,7 +652,7 @@
     .toast[hidden] { display: none; }
     .toast button { background: none; border: none; color: #F2C6B8; font-weight: 600; cursor: pointer; font-size: 13px; padding: 0; }
 
-    /* ===== Goals (Personal tab) ===== */
+    /* ===== Goals (Calendar tab, named "personal" in code) ===== */
     .goals { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; padding-bottom: 12px; flex-shrink: 0; }
     .goals:empty { display: none; }
     .goal {
@@ -845,10 +845,10 @@
     <div class="header">
       <h1 id="monthTitle"></h1>
       <div class="tabs" role="tablist">
-        <button role="tab" data-calendar="personal" onclick="switchCalendar('personal')">Personal</button>
-        <button role="tab" data-calendar="maxinomics" onclick="switchCalendar('maxinomics')">Maxinomics</button>
         <button role="tab" data-calendar="board" onclick="switchCalendar('board')">Board</button>
         <button role="tab" data-calendar="day" onclick="switchCalendar('day')">Day</button>
+        <button role="tab" data-calendar="personal" onclick="switchCalendar('personal')">Calendar</button>
+        <button role="tab" data-calendar="maxinomics" onclick="switchCalendar('maxinomics')">Maxinomics</button>
       </div>
       <div class="header-right">
         <span class="couple">Maddy</span>
@@ -933,7 +933,7 @@
         <div class="form-group">
           <label for="tripCalendar">Calendar</label>
           <select id="tripCalendar">
-            <option value="personal">Personal</option>
+            <option value="personal">Calendar</option>
             <option value="maxinomics">Maxinomics</option>
           </select>
         </div>
@@ -1434,7 +1434,7 @@
     }
     document.getElementById('tripName').addEventListener('input', syncSaveLabel);
 
-    // A single day on the Personal tab opens with its log on top.
+    // A single day on the Calendar tab opens with its log on top.
     function showDayLog(day) {
       const box = document.getElementById('dayLog');
       const show = day && goalsUnlocked && activeCalendar === 'personal';
