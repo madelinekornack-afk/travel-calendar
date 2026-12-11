@@ -117,6 +117,11 @@
       color: var(--ink);
       box-shadow: 0 0 0 1px var(--line);
     }
+    .tabbar { display: inline-flex; align-items: center; gap: 8px; }
+    /* Maddy / Maxinomics: shown on the Calendar tab only, in place of the
+       "Maddy" label at the right. */
+    body.day-mode .cal-toggle, .cal-toggle .short { display: none; }
+    body:not(.day-mode) .couple { display: none; }
 
     .nav-buttons { display: flex; gap: 6px; }
 
@@ -816,6 +821,9 @@
       .day-phone-nav strong { font-family: var(--serif); font-size: 20px; font-weight: 500; }
       .day-phone-nav button { border: 1px solid var(--line); background: none; border-radius: 6px; padding: 4px 10px; color: var(--ink-soft); font-size: 13px; }
       .tabs button { padding: 5px 10px; }
+      .tabbar { gap: 6px; }
+      .cal-toggle .long { display: none; }
+      .cal-toggle .short { display: inline; }
       /* Board on a phone: columns scroll sideways, the page scrolls down,
          and the timeline stays on the Day tab. Long-press a card to drag it. */
       .board-wrap { display: none; }
@@ -844,11 +852,17 @@
   <div class="container">
     <div class="header">
       <h1 id="monthTitle"></h1>
-      <div class="tabs" role="tablist">
-        <button role="tab" data-calendar="board" onclick="switchCalendar('board')">Board</button>
-        <button role="tab" data-calendar="personal" onclick="switchCalendar('personal')">Calendar</button>
-        <button role="tab" data-calendar="day" onclick="switchCalendar('day')">Day</button>
-        <button role="tab" data-calendar="maxinomics" onclick="switchCalendar('maxinomics')">Maxinomics</button>
+      <div class="tabbar">
+        <div class="tabs" role="tablist">
+          <button role="tab" data-calendar="board" onclick="switchCalendar('board')">Board</button>
+          <button role="tab" data-calendar="personal" onclick="switchCalendar('personal')">Calendar</button>
+          <button role="tab" data-calendar="day" onclick="switchCalendar('day')">Day</button>
+        </div>
+        <!-- Inside the Calendar tab: whose calendar. The tab opens on Maddy. -->
+        <div class="tabs cal-toggle" role="group" aria-label="Whose calendar">
+          <button data-who="personal" onclick="switchCalendar('personal')">Maddy</button>
+          <button data-who="maxinomics" onclick="switchCalendar('maxinomics')"><span class="long">Maxinomics</span><span class="short">Max</span></button>
+        </div>
       </div>
       <div class="header-right">
         <span class="couple">Maddy</span>
@@ -1013,6 +1027,7 @@
       if (CALENDARS.includes(fromHash) || VIEWS.includes(fromHash)) return fromHash;
       try {
         const saved = localStorage.getItem(TAB_STORAGE);
+        if (saved === 'maxinomics') return 'personal';   // the Calendar tab opens on Maddy
         if (CALENDARS.includes(saved) || VIEWS.includes(saved)) return saved;
       } catch {}
       return 'personal';
@@ -1444,9 +1459,12 @@
       syncSaveLabel();
     }
 
+    // The Calendar tab covers both calendars; the Maddy / Maxinomics toggle
+    // beside it picks one.
     function markActiveTab() {
       document.querySelectorAll('.tabs button').forEach(b => {
-        const on = dayMode ? b.dataset.calendar === (boardMode ? 'board' : 'day') : b.dataset.calendar === activeCalendar;
+        const on = b.dataset.who ? !dayMode && b.dataset.who === activeCalendar
+          : dayMode ? b.dataset.calendar === (boardMode ? 'board' : 'day') : b.dataset.calendar === 'personal';
         b.classList.toggle('active', on);
         b.setAttribute('aria-selected', on);
       });
