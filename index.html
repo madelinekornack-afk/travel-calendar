@@ -2709,9 +2709,12 @@
     }
 
     // Drop a card (or a line) at a spot in a column. The spot is saved in
-    // board_dividers so every device shows the same order. Crossing into
-    // another day's cards takes that day; Done cards keep the day they were
-    // finished. A date change says so, with Undo.
+    // board_dividers so every device shows the same order. A card moved to
+    // another column keeps its date and sorts in by it, as in Notion (her
+    // ask 2026-12-10: moves into Today had taken a later card's date). Only
+    // a drag within one column re-dates a card that crosses into another
+    // day's cards; Done cards keep the day they were finished. Lines always
+    // take the day of their spot. A date change says so, with Undo.
     async function placeAt(id, slot) {
       const c = boardCards.find(x => x.id === id);
       if (!c || isTmp(id)) { renderBoard(); return; }
@@ -2722,7 +2725,8 @@
         if ((list[at - 1]?.id || null) === slot.after_id && (list[at + 1]?.id || null) === slot.before_id) { renderBoard(); return; }
       } else if (!notionReady()) { renderBoard(); return; }
       const old = linePos[id], oldDate = c.date;
-      const day = slot.status === 'Done' && !line ? null : dayForSlot(c, slot);
+      const redates = line || (c.status === slot.status && slot.status !== 'Done');
+      const day = redates ? dayForSlot(c, slot) : null;
       const row = { notion_id: id, ...slot, updated_at: new Date().toISOString() };
       linePos[id] = row;
       lineWriteAt = Date.now();
