@@ -582,7 +582,10 @@
     .ck { flex: 0 0 auto; width: 14px; height: 14px; margin-top: 1px; padding: 0; border: 1.5px solid var(--muted); border-radius: 3px; background: #fff; cursor: pointer; color: #fff; font-size: 10px; line-height: 11px; text-align: center; }
     .ck.on { background: var(--ink-soft); border-color: var(--ink-soft); }
     .ck.on::after { content: '✓'; }
-    .badd { width: 100%; border: 1px solid var(--muted); border-radius: 8px; padding: 7px 9px; font-size: 13px; font-family: inherit; background: #fff; color: var(--ink); outline: none; margin-bottom: 6px; }
+    /* The add box is a rich line, so Cmd+B works while naming a card. */
+    .badd { width: 100%; border: 1px solid var(--muted); border-radius: 8px; padding: 7px 9px; font-size: 13px; line-height: 1.35; font-family: inherit;
+      background: #fff; color: var(--ink); outline: none; margin-bottom: 6px; cursor: text; white-space: pre-wrap; word-break: break-word; }
+    .badd:empty::before { content: attr(data-placeholder); color: var(--muted); }
     /* Card panel: rename, move, and edit the checklist. */
     .card-panel { max-width: 460px; max-height: 86vh; overflow-y: auto; }
     /* Panel lines wrap and grow with their text, so a long name shows in full. */
@@ -2378,7 +2381,7 @@
       const board = document.getElementById('board');
       // Keep what is being typed and where each column is scrolled.
       const a = document.activeElement;
-      const typing = a && a.classList.contains('badd') ? { value: a.value, start: a.selectionStart } : null;
+      const typing = a && a.classList.contains('badd') ? { html: a.innerHTML, ...selOffsets(a) } : null;
       const scrolls = {};
       board.querySelectorAll('.bcol-body').forEach(b => { scrolls[b.parentNode.dataset.status] = b.scrollTop; });
       const left = board.scrollLeft;
@@ -2394,16 +2397,16 @@
           <div class="bcol-head"><span class="pill">${s}</span><span class="n">${cols[s].filter(c => !isDivider(c)).length || ''}</span>
             <button class="plus" data-add="${s}" title="Add a card to ${s}">+</button></div>
           <div class="bcol-body">${cols[s].map(c => cardHtml(c, placed.get(c.id))).join('')}${addingIn === s
-            ? `<input class="badd" data-col="${s}" placeholder="Name, then Enter" maxlength="300" enterkeyhint="done">` : ''}</div>
+            ? `<div class="badd" data-col="${s}" contenteditable="true" role="textbox" aria-label="New card name" data-placeholder="Name, then Enter" enterkeyhint="done"></div>` : ''}</div>
         </div>`).join('');
       quietRender = false;
       board.scrollLeft = left;
       board.querySelectorAll('.bcol-body').forEach(b => { b.scrollTop = scrolls[b.parentNode.dataset.status] || 0; });
       const input = board.querySelector('.badd');
       if (input && typing) {
-        input.value = typing.value;
+        input.innerHTML = typing.html;
         input.focus({ preventScroll: true });
-        try { input.setSelectionRange(typing.start, typing.start); } catch {}
+        setSel(input, typing.start, typing.end);
       }
       renderBoardBar();
     }
@@ -2554,18 +2557,21 @@
     const sortByDate = () => boardCards.sort((a, b) => byDay(a) < byDay(b) ? -1 : byDay(a) > byDay(b) ? 1 : 0);
 
     // A new card is dated today (her default); she changes it in the panel.
-    async function createCard(status, title) {
+    // Bold typed in the add box (`rich`) goes to Notion right after the card
+    // is made.
+    async function createCard(status, title, rich = null) {
       if (!notionReady()) return;
       const today = toLocalDateStr(new Date());
-      const temp = { id: 'tmp-' + Date.now(), title, status, date: today, tags: [] };
+      const temp = { id: 'tmp-' + Date.now(), title, rich: rich || undefined, status, date: today, tags: [] };
       boardCards.push(temp);
       sortByDate();
       renderBoard();
       const r = await boardWrite({ action: 'create', status, title }, 'add it',
         () => { boardCards = boardCards.filter(x => x !== temp); renderBoard(); });
       if (!r || !r.card) return;
-      Object.assign(temp, r.card, { date: today });
+      Object.assign(temp, r.card, { date: today, rich: rich || undefined });
       redrawCards();
+      if (rich) await boardWrite({ action: 'rename', id: temp.id, title, rich }, 'bold the name');
       await boardWrite({ action: 'schedule', id: temp.id, day: today }, 'date it');
     }
 
@@ -3505,7 +3511,7 @@
     function openAdd(status) {
       const open = boardEl.querySelector('.badd');
       if (open && addingIn === status) { open.focus(); return; }
-      if (open && open.value.trim()) { const t = open.value.trim(); open.value = ''; createCard(addingIn, t); }
+      if (open && open.textContent.trim()) { const v = readLine(open); open.innerHTML = ''; createCard(addingIn, v.text, v.rich); }
       addingIn = status;
       renderBoard();
       const input = boardEl.querySelector('.badd');
@@ -3592,12 +3598,28 @@
     }, true);
     boardEl.addEventListener('keydown', (e) => {
       const input = e.target.closest('.badd');
-      if (!input) return;
-      if (e.key === 'Enter' && !e.isComposing) {
+      if (!input || e.isComposing) return;
+      // Cmd+B (Ctrl+B) bolds, as in the card panel; only bold carries to Notion.
+      if ((e.metaKey || e.ctrlKey) && /^[biu]$/i.test(e.key)) {
         e.preventDefault();
-        const title = input.value.trim();
-        if (title) { input.value = ''; createCard(input.dataset.col, title); }
-      } else if (e.key === 'Escape') { input.value = ''; addingIn = null; renderBoard(); }
+        if (e.key.toLowerCase() === 'b') document.execCommand('bold');
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const v = readLine(input);
+        if (v.text) { input.innerHTML = ''; createCard(input.dataset.col, v.text, v.rich); }
+      } else if (e.key === 'Escape') { input.innerHTML = ''; addingIn = null; renderBoard(); }
+    });
+    // An emptied add box shows its hint again; pasted text comes in plain.
+    boardEl.addEventListener('input', (e) => {
+      const input = e.target.closest && e.target.closest('.badd');
+      if (input && !input.textContent) input.innerHTML = '';
+    });
+    boardEl.addEventListener('paste', (e) => {
+      if (!e.target.closest || !e.target.closest('.badd')) return;
+      e.preventDefault();
+      document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' '));
     });
     // Leaving the add box adds what was typed, as Notion does, and closes it.
     boardEl.addEventListener('focusout', (e) => {
@@ -3606,10 +3628,10 @@
       setTimeout(() => {
         const a = document.activeElement;
         if (a && a.classList.contains('badd')) return;
-        const title = input.value.trim();
-        input.value = '';
+        const v = readLine(input);
+        input.innerHTML = '';
         addingIn = null;
-        if (title) createCard(input.dataset.col, title); else renderBoard();
+        if (v.text) createCard(input.dataset.col, v.text, v.rich); else renderBoard();
       }, 120);
     });
 
