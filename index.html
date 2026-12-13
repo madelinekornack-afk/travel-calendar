@@ -442,6 +442,8 @@
     .dcard .dt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
     .dcard .bdate { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
     .dcard .bdate:hover { color: var(--ink); }
+    .dcard.editing { cursor: text; box-shadow: 0 0 0 2px var(--ink-soft); }
+    .dcard .dn[contenteditable="true"] { outline: none; }
     .dcard.selected { box-shadow: 0 0 0 2px var(--ink); }
     .dcard .st { font-size: 10px; font-weight: 600; color: #4E8A5F; text-transform: uppercase; margin-right: 4px; }
     :is(.dcard, .dblock, .bcard, .sw).c-grey { background: #F4F1EC; border-color: #E6E0D6; }
@@ -2260,6 +2262,7 @@
 
     const WEEK_COLUMNS = ['Now', 'Today', 'Next', 'Paused'];
     function renderDaySide() {
+      if (sideEdit) return;   // a name is being typed; the list redraws when it is done
       const placed = new Set(dayBlocks.map(b => b.notion_id).filter(Boolean));
       // Day: Now and Today. Week: Now, Today and Next, and Paused cards dated in the week.
       const days = viewDays(), first = days[0], last = days[days.length - 1];
@@ -2270,14 +2273,15 @@
       const cards = dayCards.filter(c => !placed.has(c.id));
       const box = document.getElementById('dayCards');
       box.innerHTML = cards.map(c => `
-        <div class="dcard ${cardColor(c.title, c.tags, c.color)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}"><div class="dt">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}${nameHtml(c.title, c.rich)}</div><button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${fmtCardDate(c.date) || 'No date'}</button></div>`).join('');
+        <div class="dcard ${cardColor(c.title, c.tags, c.color)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}"><div class="dt">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}<span class="dn">${nameHtml(c.title, c.rich)}</span></div><button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${fmtCardDate(c.date) || 'No date'}</button></div>`).join('');
       const note = document.getElementById('dayNote');
       note.className = 'day-note' + (notionState === 'error' ? ' error' : '');
       note.innerHTML =
         notionState === 'loading' ? 'Loading Notion…'
         : notionState === 'no_token' || notionState === 'expired' ? notionKeyNote()
         : notionState === 'error' ? (boardAt ? `Notion is not answering. Showing cards from ${fmtClock(boardAt)}.` : 'Could not read Notion. Try ↻ Refresh.')
-        : cards.length ? 'Drag a card onto a time, or tap it and then tap a time. To add something else, drag down on an empty spot.'
+        : cards.length ? (isMobile ? 'Drag a card onto a time, or tap it and then tap a time. To add something else, drag down on an empty spot.'
+          : 'Drag a card onto a time. To add something else, drag down on an empty spot.')
         : dayCards.length ? 'Everything is on the timeline.'
         : weekMode ? 'Nothing in Now, Today or Next, and nothing in Paused this week.' : 'Nothing in Now or Today on your Notion board.';
     }
@@ -3764,9 +3768,51 @@
     }, true);
 
     // The cards on the Day and Week tabs show their date; a click changes it in Notion (her ask 2026-12-13).
-    document.getElementById('dayCards').addEventListener('click', (e) => {
+    const dayCardsEl = document.getElementById('dayCards');
+    dayCardsEl.addEventListener('click', (e) => {
       const dt = e.target.closest('[data-date-of]');
       if (dt) toggleDatePop(dt);
+    });
+    // On a computer, a click on a card in the list lets her type its name.
+    // Enter or a click away renames the card in Notion (and on the Board);
+    // Esc keeps the old name. Cmd+B bolds, as in the card panel.
+    let sideEdit = null;   // { id, cancel }
+    function editSideName(id, x, y) {
+      const el = dayCardsEl.querySelector(`.dcard[data-card="${id}"] .dn`);
+      if (!el || !notionReady()) return;
+      sideEdit = { id, cancel: false };
+      el.contentEditable = 'true';
+      el.closest('.dcard').classList.add('editing');
+      el.focus();
+      const r = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
+      if (r && el.contains(r.startContainer)) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+      else setSel(el, el.textContent.length);
+    }
+    dayCardsEl.addEventListener('keydown', (e) => {
+      const el = e.target.closest('.dn[contenteditable="true"]');
+      if (!el || e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && /^[biu]$/i.test(e.key)) {
+        e.preventDefault();
+        if (e.key.toLowerCase() === 'b') document.execCommand('bold');
+        return;
+      }
+      if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (sideEdit) sideEdit.cancel = true; el.blur(); }
+    });
+    dayCardsEl.addEventListener('focusout', (e) => {
+      const el = e.target.closest && e.target.closest('.dn[contenteditable="true"]');
+      if (!el || !sideEdit) return;
+      const { id, cancel } = sideEdit;
+      sideEdit = null;
+      const v = readLine(el);
+      el.removeAttribute('contenteditable');
+      if (!cancel && v.text) renameCard(id, v);   // an unchanged name is left alone
+      renderDaySide();
+    });
+    dayCardsEl.addEventListener('paste', (e) => {
+      if (!e.target.closest || !e.target.closest('.dn[contenteditable="true"]')) return;
+      e.preventDefault();
+      document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' '));
     });
     boardEl.addEventListener('click', (e) => {
       const dt = e.target.closest('[data-date-of]');
@@ -3868,7 +3914,7 @@
     // Mouse drags start after a small move; touch needs a long press.
     let dd = null;
     document.getElementById('dayView').addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('button, input, form, a')) return;
+      if (e.button !== 0 || e.target.closest('button, input, form, a, [contenteditable="true"]')) return;
       const card = e.target.closest('.dcard, .bcard[data-card]');
       const blockEl = e.target.closest('.dblock[data-block]');
       // A timed calendar entry's top or bottom edge changes its time (her ask 2026-12-13).
@@ -4032,6 +4078,7 @@
         // A tap on a board card opens it; a tap on a Day card picks it; a
         // click on a block opens its colors.
         if (onBoard) openCardPanel(d.cardId);
+        else if (d.kind === 'card' && !isMobile) editSideName(d.cardId, e.clientX, e.clientY);
         else if (d.kind === 'card') { selectedCard = selectedCard === d.cardId ? null : d.cardId; renderDaySide(); }
         else if (d.block && !d.trip && !e.target.closest('button')) {
           const b = d.block, x = e.clientX, y = e.clientY;
