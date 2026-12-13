@@ -2367,13 +2367,23 @@
           ...entries.get(day).timed.map(t => ({ fixed: t, s: Math.max(DAY_START, t.start), e: Math.min(DAY_END, t.end) })).filter(i => i.e > DAY_START),
           ...dayBlocks.filter(b => b.day === day).map(b => ({ block: b, s: b.start_min, e: b.end_min })),
         ].sort((a, b) => a.s - b.s || b.e - a.e);
+        // Overlapping items share the width. A block dragged to a side keeps
+        // it (its lane, lower = further left); the rest go by start time.
         let cluster = [], clusterEnd = -1;
-        const settle = () => { const n = Math.max(...cluster.map(i => i.col)) + 1; cluster.forEach(i => { i.cols = n; }); };
+        const laneOf = i => i.block && typeof i.block.lane === 'number' ? i.block.lane : 0;
+        const settle = () => {
+          const placed = [];
+          [...cluster].sort((a, b) => laneOf(a) - laneOf(b)).forEach(i => {   // a stable sort keeps start order on ties
+            const used = placed.filter(c => c.s < i.e && i.s < c.e).map(c => c.col);
+            i.col = 0;
+            while (used.includes(i.col)) i.col++;
+            placed.push(i);
+          });
+          const n = Math.max(...cluster.map(i => i.col)) + 1;
+          cluster.forEach(i => { i.cols = n; });
+        };
         items.forEach(i => {
           if (i.s >= clusterEnd && cluster.length) { settle(); cluster = []; }
-          const used = cluster.filter(c => c.e > i.s).map(c => c.col);
-          i.col = 0;
-          while (used.includes(i.col)) i.col++;
           cluster.push(i);
           clusterEnd = Math.max(clusterEnd, i.e);
         });
@@ -4031,6 +4041,7 @@
         dd.el = g;
         dd.clone = true;
       } else dd.el.classList.add('dragging');
+      if (dd.kind === 'move') { dd.home = dd.el.parentNode; dd.r0 = dd.el.getBoundingClientRect(); }
       if (navigator.vibrate) navigator.vibrate(10);
     }
     function dayDragEnd() {
@@ -4108,6 +4119,12 @@
         const col = colOf(timelineDayAt(e.clientX));
         if (dd.el.parentNode !== col) { col.appendChild(dd.el); dd.el.style.left = '4px'; dd.el.style.width = 'calc(100% - 8px)'; }
         dd.el.style.top = (start - DAY_START) * pxPerMin + 'px';
+        // Inside its own day it follows the pointer sideways, to change sides.
+        if (col === dd.home && dd.r0) {
+          const cr = col.getBoundingClientRect();
+          const dx = Math.max(cr.left + 4 - dd.r0.left, Math.min(cr.right - 4 - dd.r0.right, e.clientX - dd.x));
+          dd.el.style.transform = `translateX(${dx}px)`;
+        } else dd.el.style.transform = '';
         dd.el.style.opacity = overTimeline(e.clientX, e.clientY) ? '' : '.35';
       } else {
         const [s2, e2] = resizeRange(dd, e.clientY);
@@ -4118,6 +4135,16 @@
         else dd.el.querySelector('.t').insertAdjacentHTML('afterend', `<div class="when">${fmtMin(s2)}–${fmtMin(e2)}</div>`);
       }
     });
+    // Side by side, a block dropped on the left half of its day goes left of
+    // the blocks it overlaps there, and on the right half to their right (her
+    // ask 2026-12-13). Nothing overlapping: its side is left as it was.
+    function sideLane(b, day, s, e, x) {
+      const others = dayBlocks.filter(o => o !== b && o.day === day && o.start_min < e && s < o.end_min);
+      if (!others.length) return undefined;
+      const lanes = others.map(o => typeof o.lane === 'number' ? o.lane : 0);
+      const r = colOf(day).getBoundingClientRect();
+      return x < r.left + r.width / 2 ? Math.min(0, ...lanes) - 1 : Math.max(0, ...lanes) + 1;
+    }
     function resizeRange(d, clientY) {
       const m = snap(minuteAt(clientY));
       return d.kind === 'resizeTop'
@@ -4172,9 +4199,11 @@
         const start = clampStart(snap(m - d.grabMin), len), day = timelineDayAt(e.clientX);
         if (d.copy) { if (over) duplicateBlock(d.block, day, start); else renderDay(); return; }
         if (!over) { removeBlock(d.block); return; }
-        if (day !== d.block.day) updateBlock(d.block, { day, start_min: start, end_min: start + len });
-        else if (start !== d.block.start_min) updateBlock(d.block, { start_min: start, end_min: start + len });
-        else renderDay();
+        const change = day !== d.block.day ? { day, start_min: start, end_min: start + len }
+          : start !== d.block.start_min ? { start_min: start, end_min: start + len } : {};
+        const lane = sideLane(d.block, day, start, start + len, e.clientX);
+        if (lane !== undefined && lane !== (typeof d.block.lane === 'number' ? d.block.lane : null)) change.lane = lane;
+        if (Object.keys(change).length) updateBlock(d.block, change); else renderDay();
         return;
       }
       const [s2, e2] = resizeRange(d, e.clientY);
