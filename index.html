@@ -442,8 +442,6 @@
     .dcard .dt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
     .dcard .bdate { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
     .dcard .bdate:hover { color: var(--ink); }
-    .dcard.editing { cursor: text; box-shadow: 0 0 0 2px var(--ink-soft); }
-    .dcard .dn[contenteditable="true"] { outline: none; }
     .dcard.selected { box-shadow: 0 0 0 2px var(--ink); }
     .dcard .st { font-size: 10px; font-weight: 600; color: #4E8A5F; text-transform: uppercase; margin-right: 4px; }
     :is(.dcard, .dblock, .bcard, .sw).c-grey { background: #F4F1EC; border-color: #E6E0D6; }
@@ -463,6 +461,8 @@
     .color-pop { position: fixed; z-index: 1500; width: 264px; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(46,42,38,.18); }
     .pop-name { display: block; width: 100%; box-sizing: border-box; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 13px; color: var(--ink); background: #fff; }
     .pop-name:focus { outline: none; border-color: var(--ink-soft); }
+    div.pop-name { cursor: text; overflow-wrap: anywhere; }
+    .color-pop .cp-tags { margin-bottom: 8px; }
     .color-pop[hidden] { display: none; }
     .day-add { width: 100%; border: 1px dashed var(--line); background: none; border-radius: 8px; padding: 7px; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
     .day-add:hover { border-color: var(--muted); color: var(--ink); }
@@ -2160,6 +2160,7 @@
         renderDaySide();
         renderBoard();
         renderCardPanel();
+        refreshColorPop();
       })();
       return boardLoading;
     }
@@ -2284,7 +2285,6 @@
 
     const WEEK_COLUMNS = ['Now', 'Today', 'Next', 'Paused'];
     function renderDaySide() {
-      if (sideEdit) return;   // a name is being typed; the list redraws when it is done
       if (dd && dd.live && dd.kind === 'card' && !dd.onBoard) { sideDirty = true; return; }   // redraws after the drag
       const placed = new Set(dayBlocks.map(b => b.notion_id).filter(Boolean));
       // Day: Now and Today. Week: Now, Today, Next and Paused cards dated in
@@ -2690,6 +2690,7 @@
       renderBoard();
       renderDaySide();
       renderCardPanel();
+      refreshColorPop();
     }
 
     function setLocalStatus(id, status) {
@@ -2900,7 +2901,10 @@
       const old = linePos[id], oldDate = c.date;
       const redates = line || (c.status === slot.status && slot.status !== 'Done');
       const day = redates ? dayForSlot(c, slot) : null;
-      const row = { notion_id: id, ...slot, updated_at: new Date().toISOString() };
+      // Only the table's columns: a spot from the Day or Week list also says
+      // whether it moved, which the table refuses.
+      const { status, after_id, before_id, idx } = slot;
+      const row = { notion_id: id, status, after_id, before_id, idx, updated_at: new Date().toISOString() };
       linePos[id] = row;
       lineWriteAt = Date.now();
       const redate = day && day !== dayOf(c) && notionState === 'ok';
@@ -2926,6 +2930,8 @@
     }
 
     // Tags: one click on a chip adds or removes it. Colors follow at once.
+    const tagChips = c => tagOptions.length ? `<div class="cp-tags" aria-label="Tags">${tagOptions.map(o =>
+      `<button type="button" data-tag="${escapeHtml(o.name)}" class="tag-${escapeHtml(o.color || 'default')} ${(c.tags || []).includes(o.name) ? 'on' : ''}">${escapeHtml(o.name)}</button>`).join('')}</div>` : '';
     // The swatches: `none` is the button that clears the pick (Auto for a
     // card, which goes back to the rules; None for a block, which is white).
     function colorChoices(current, none) {
@@ -3252,8 +3258,7 @@
       panelEl.innerHTML = `
         <div class="cp-title line" id="cpTitle" contenteditable="true" role="textbox" aria-label="Card name">${nameHtml(c.title, c.rich)}</div>
         ${dateRow(c)}
-        ${tagOptions.length ? `<div class="cp-tags" aria-label="Tags">${tagOptions.map(o =>
-          `<button type="button" data-tag="${escapeHtml(o.name)}" class="tag-${escapeHtml(o.color || 'default')} ${(c.tags || []).includes(o.name) ? 'on' : ''}">${escapeHtml(o.name)}</button>`).join('')}</div>` : ''}
+        ${tagChips(c)}
         ${isDivider(c) ? '' : `<div class="cp-colors" aria-label="Color">${colorChoices(c.color || '', 'Auto')}</div>`}
         ${isDivider(c) ? '' : `
           <div class="cp-label">Checklist</div>
@@ -3802,10 +3807,6 @@
       const del = e.target.closest('[data-del]');
       if (del) deleteCard(del.dataset.del);   // to Notion's trash, with Undo
     });
-    // On a computer, a click on a card in the list lets her type its name.
-    // Enter or a click away renames the card in Notion (and on the Board);
-    // Esc keeps the old name. Cmd+B bolds, as in the card panel.
-    let sideEdit = null;   // { id, cancel }
     let sideDirty = false; // the list changed while a card was dragging
 
     // Drag a card within the list to move it: it lands in the Board column of
@@ -3837,43 +3838,6 @@
       if (y < r.top + 30) side.scrollTop -= 12;
       else if (y > r.bottom - 30) side.scrollTop += 12;
     }
-    function editSideName(id, x, y) {
-      const el = dayCardsEl.querySelector(`.dcard[data-card="${id}"] .dn`);
-      if (!el || !notionReady()) return;
-      sideEdit = { id, cancel: false };
-      el.contentEditable = 'true';
-      el.closest('.dcard').classList.add('editing');
-      el.focus();
-      const r = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
-      if (r && el.contains(r.startContainer)) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
-      else setSel(el, el.textContent.length);
-    }
-    dayCardsEl.addEventListener('keydown', (e) => {
-      const el = e.target.closest('.dn[contenteditable="true"]');
-      if (!el || e.isComposing) return;
-      if ((e.metaKey || e.ctrlKey) && /^[biu]$/i.test(e.key)) {
-        e.preventDefault();
-        if (e.key.toLowerCase() === 'b') document.execCommand('bold');
-        return;
-      }
-      if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (sideEdit) sideEdit.cancel = true; el.blur(); }
-    });
-    dayCardsEl.addEventListener('focusout', (e) => {
-      const el = e.target.closest && e.target.closest('.dn[contenteditable="true"]');
-      if (!el || !sideEdit) return;
-      const { id, cancel } = sideEdit;
-      sideEdit = null;
-      const v = readLine(el);
-      el.removeAttribute('contenteditable');
-      if (!cancel && v.text) renameCard(id, v);   // an unchanged name is left alone
-      renderDaySide();
-    });
-    dayCardsEl.addEventListener('paste', (e) => {
-      if (!e.target.closest || !e.target.closest('.dn[contenteditable="true"]')) return;
-      e.preventDefault();
-      document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' '));
-    });
     boardEl.addEventListener('click', (e) => {
       const dt = e.target.closest('[data-date-of]');
       if (dt) { toggleDatePop(dt); return; }
@@ -4139,10 +4103,11 @@
       const onBoard = d.kind === 'card' && d.el.classList.contains('bcard');
       if (!d.live) {
         dayDragEnd();
-        // A tap on a board card opens it; a tap on a Day card picks it; a
-        // click on a block opens its colors.
+        // A tap on a board card opens it; a click on a card in the Day or
+        // Week list opens its name, tags and colors (a tap on a phone picks
+        // it); a click on a block opens its name and colors.
         if (onBoard) openCardPanel(d.cardId);
-        else if (d.kind === 'card' && !isMobile) editSideName(d.cardId, e.clientX, e.clientY);
+        else if (d.kind === 'card' && !isMobile) openListPop(d.cardId);
         else if (d.kind === 'card') { selectedCard = selectedCard === d.cardId ? null : d.cardId; renderDaySide(); }
         else if (d.block && !d.trip && !e.target.closest('button')) {
           const b = d.block, x = e.clientX, y = e.clientY;
@@ -4196,20 +4161,46 @@
     // and recolors the card in Notion (her ask 2026-12-13); a block she added
     // keeps its own name and color in the calendar. Enter or a click away
     // saves the name; Esc leaves it as it was.
+    // A click on a card in the Day or Week list opens the same box under the
+    // card, with its tags too (her ask 2026-12-13: "I just click it for the
+    // color options like I do other places"). Its name is typed there, and
+    // Cmd+B bolds, as in the card panel.
     const colorPop = document.getElementById('colorPop');
-    let colorTimer = null, colorFor = null;
-    function openColorPop(b, x, y) {
+    let colorTimer = null, colorFor = null;   // a block, or { notion_id, list: true } for a list card
+    function openColorPop(b, x, y, yAbove = y) {
       const card = b.notion_id && boardCards.find(c => c.id === b.notion_id);
       if (b.notion_id && !card) return;
       colorFor = b;
       const current = card ? card.color || '' : (PICK_COLORS.find(([, cls]) => cls === b.color) || [''])[0];
-      colorPop.innerHTML = `<input class="pop-name" type="text" aria-label="Name" value="${escapeHtml(card ? card.title : b.title)}">`
+      colorPop.innerHTML = (b.list
+        ? `<div class="pop-name" contenteditable="true" role="textbox" aria-label="Name">${nameHtml(card.title, card.rich)}</div>${tagChips(card)}`
+        : `<input class="pop-name" type="text" aria-label="Name" value="${escapeHtml(card ? card.title : b.title)}">`)
         + `<div class="pop-colors">${colorChoices(current, card ? 'Auto' : 'None')}</div>`;
       colorPop.hidden = false;
       const w = colorPop.offsetWidth, h = colorPop.offsetHeight;
       colorPop.style.left = Math.min(Math.max(8, x - w / 2), innerWidth - w - 8) + 'px';
-      colorPop.style.top = (y + 12 + h > innerHeight - 8 ? Math.max(8, y - h - 12) : y + 12) + 'px';
-      if (!isMobile) { const input = colorPop.querySelector('.pop-name'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+      colorPop.style.top = (y + 12 + h > innerHeight - 8 ? Math.max(8, yAbove - h - 12) : y + 12) + 'px';
+      if (isMobile) return;
+      const input = colorPop.querySelector('.pop-name');
+      input.focus();
+      if (b.list) setSel(input, input.textContent.length);
+      else input.setSelectionRange(input.value.length, input.value.length);
+    }
+    function openListPop(id) {
+      const el = dayCardsEl.querySelector(`.dcard[data-card="${id}"]`);
+      if (!el || !notionReady()) return;
+      const r = el.getBoundingClientRect();
+      openColorPop({ notion_id: id, list: true }, r.left + r.width / 2, r.bottom - 6, r.top + 6);
+    }
+    // Keep an open box in step with its card: tags or color changed (here,
+    // in Notion, or put back after a failed save), or the card is gone.
+    function refreshColorPop() {
+      if (!colorFor || !colorFor.list) return;
+      const card = boardCards.find(c => c.id === colorFor.notion_id);
+      if (!card) { closeColorPop(false); return; }
+      const tags = colorPop.querySelector('.cp-tags');
+      if (tags) tags.outerHTML = tagChips(card);
+      colorPop.querySelector('.pop-colors').innerHTML = colorChoices(card.color || '', 'Auto');
     }
     // Close it; `save` keeps a changed name.
     function closeColorPop(save) {
@@ -4217,6 +4208,7 @@
       colorFor = null;
       colorPop.hidden = true;
       if (!save || !b || !input) return;
+      if (b.list) { renameCard(b.notion_id, readLine(input)); return; }   // an empty or unchanged name is left alone
       const title = input.value.trim();
       const card = b.notion_id && boardCards.find(c => c.id === b.notion_id);
       if (!title || title === (card ? card.title : b.title)) return;
@@ -4224,6 +4216,8 @@
       else updateBlock(dayBlocks.find(x => x.id === b.id) || b, { title });   // the list may have reloaded meanwhile
     }
     colorPop.addEventListener('click', (e) => {
+      const tg = e.target.closest('[data-tag]');
+      if (tg && colorFor && colorFor.list) { toggleTag(colorFor.notion_id, tg.dataset.tag); return; }   // the box stays open
       const co = e.target.closest('[data-color]');
       if (!co || !colorFor) return;
       const b = colorFor, name = co.dataset.color;
@@ -4232,7 +4226,18 @@
       else if ((b.color || '') !== pickedClass(name)) updateBlock(b, { color: pickedClass(name) });
     });
     colorPop.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target.matches('.pop-name') && !e.isComposing) { e.preventDefault(); closeColorPop(true); }
+      if (e.isComposing || !e.target.matches('.pop-name')) return;
+      if (e.target.isContentEditable && (e.metaKey || e.ctrlKey) && /^[biu]$/i.test(e.key)) {
+        e.preventDefault();
+        if (e.key.toLowerCase() === 'b') document.execCommand('bold');
+        return;
+      }
+      if (e.key === 'Enter') { e.preventDefault(); closeColorPop(true); }
+    });
+    colorPop.addEventListener('paste', (e) => {
+      if (!e.target.closest || !e.target.closest('div.pop-name')) return;
+      e.preventDefault();
+      document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' '));
     });
     document.addEventListener('pointerdown', (e) => { if (colorFor && !colorPop.contains(e.target)) closeColorPop(true); }, true);
     window.addEventListener('keydown', (e) => { if (colorFor && e.key === 'Escape') closeColorPop(false); });
