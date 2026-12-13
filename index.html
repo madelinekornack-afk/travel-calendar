@@ -450,13 +450,15 @@
     :is(.dcard, .dblock, .bcard, .sw).c-phil { background: #E3EDF4; border-color: #C9DBE7; }
     :is(.dcard, .dblock, .bcard, .sw).c-work { background: #DDEFEB; border-color: #BCDCD4; }
     /* Picking a color: a row in the card panel, a small popover for a block. */
-    .cp-colors, .color-pop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .cp-colors, .pop-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .cp-colors { margin: -6px 0 14px; }
     .sw { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); background: #fff; cursor: pointer; padding: 0; }
     .sw.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); }
     .sw-auto { border: 1px dashed var(--line); background: #fff; color: var(--ink-soft); border-radius: 10px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
     .sw-auto.on { border: 1px solid var(--ink); color: var(--ink); }
-    .color-pop { position: fixed; z-index: 1500; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(46,42,38,.18); }
+    .color-pop { position: fixed; z-index: 1500; width: 264px; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(46,42,38,.18); }
+    .pop-name { display: block; width: 100%; box-sizing: border-box; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 13px; color: var(--ink); background: #fff; }
+    .pop-name:focus { outline: none; border-color: var(--ink-soft); }
     .color-pop[hidden] { display: none; }
     .day-add { width: 100%; border: 1px dashed var(--line); background: none; border-radius: 8px; padding: 7px; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
     .day-add:hover { border-color: var(--muted); color: var(--ink); }
@@ -4056,8 +4058,10 @@
       if (!saved) { t.name = old; if (listed) listed.name = old; renderDay(); }
     }
 
-    // Click a block to pick its color. A card's block takes the card's color
-    // (saved in Notion); a block she added keeps its own.
+    // Click a block to rename it or pick its color. A card's block renames
+    // and recolors the card in Notion (her ask 2026-12-13); a block she added
+    // keeps its own name and color in the calendar. Enter or a click away
+    // saves the name; Esc leaves it as it was.
     const colorPop = document.getElementById('colorPop');
     let colorTimer = null, colorFor = null;
     function openColorPop(b, x, y) {
@@ -4065,23 +4069,39 @@
       if (b.notion_id && !card) return;
       colorFor = b;
       const current = card ? card.color || '' : (PICK_COLORS.find(([, cls]) => cls === b.color) || [''])[0];
-      colorPop.innerHTML = colorChoices(current, card ? 'Auto' : 'None');
+      colorPop.innerHTML = `<input class="pop-name" type="text" aria-label="Name" value="${escapeHtml(card ? card.title : b.title)}">`
+        + `<div class="pop-colors">${colorChoices(current, card ? 'Auto' : 'None')}</div>`;
       colorPop.hidden = false;
       const w = colorPop.offsetWidth, h = colorPop.offsetHeight;
       colorPop.style.left = Math.min(Math.max(8, x - w / 2), innerWidth - w - 8) + 'px';
       colorPop.style.top = (y + 12 + h > innerHeight - 8 ? Math.max(8, y - h - 12) : y + 12) + 'px';
+      if (!isMobile) { const input = colorPop.querySelector('.pop-name'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
     }
-    function closeColorPop() { colorFor = null; colorPop.hidden = true; }
+    // Close it; `save` keeps a changed name.
+    function closeColorPop(save) {
+      const b = colorFor, input = colorPop.querySelector('.pop-name');
+      colorFor = null;
+      colorPop.hidden = true;
+      if (!save || !b || !input) return;
+      const title = input.value.trim();
+      const card = b.notion_id && boardCards.find(c => c.id === b.notion_id);
+      if (!title || title === (card ? card.title : b.title)) return;
+      if (card) renameCard(card.id, { text: title });
+      else updateBlock(dayBlocks.find(x => x.id === b.id) || b, { title });   // the list may have reloaded meanwhile
+    }
     colorPop.addEventListener('click', (e) => {
       const co = e.target.closest('[data-color]');
       if (!co || !colorFor) return;
       const b = colorFor, name = co.dataset.color;
-      closeColorPop();
+      closeColorPop(true);
       if (b.notion_id) setCardColor(b.notion_id, name);
       else if ((b.color || '') !== pickedClass(name)) updateBlock(b, { color: pickedClass(name) });
     });
-    document.addEventListener('pointerdown', (e) => { if (colorFor && !colorPop.contains(e.target)) closeColorPop(); }, true);
-    window.addEventListener('keydown', (e) => { if (colorFor && e.key === 'Escape') closeColorPop(); });
+    colorPop.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('.pop-name') && !e.isComposing) { e.preventDefault(); closeColorPop(true); }
+    });
+    document.addEventListener('pointerdown', (e) => { if (colorFor && !colorPop.contains(e.target)) closeColorPop(true); }, true);
+    window.addEventListener('keydown', (e) => { if (colorFor && e.key === 'Escape') closeColorPop(false); });
 
     // Double-click a block to type how long it is: "90", "1.5h", "1h30".
     document.getElementById('dayTimeline').addEventListener('dblclick', (e) => {
