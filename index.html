@@ -494,6 +494,18 @@
     .day-drop-line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ink); z-index: 5; pointer-events: none; }
     body.day-mode .calendar-wrapper, body.day-mode .legend { display: none; }
     .day-phone-nav { display: none; }
+    /* Each day is a column of the timeline: one on the Day tab, seven on the Week tab. */
+    .day-col { position: absolute; top: 0; bottom: 0; }
+    .day-col + .day-col { border-left: 1px solid var(--line); }
+    body.week-mode .day-allday { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; align-items: start; }
+    .wk-head { display: flex; flex-direction: column; gap: 3px; padding: 0 4px; min-width: 0; }
+    .wk-day { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+    .wk-head .trip-badge { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    @media (hover: hover) {
+      body.week-mode .dblock { padding-right: 8px; }
+      body.week-mode .dblock .acts { display: none; }
+      body.week-mode .dblock:hover .acts { display: flex; }
+    }
 
     /* ===== Board tab: the Notion board, live, with a checklist in each card.
        It reuses the Day view with the columns in place of the card list
@@ -819,6 +831,8 @@
       .day-view { display: block; padding: 78px 12px 24px; }
       .day-side { width: auto; overflow: visible; padding-bottom: 12px; }
       .day-scroll { overflow: visible; }
+      body.week-mode .day-main { overflow-x: auto; }
+      body.week-mode .day-allday, body.week-mode .day-scroll { min-width: 840px; }
       body.day-mode .mobile-weekday-bar { display: none !important; }
       .day-phone-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
       .day-phone-nav strong { font-family: var(--serif); font-size: 20px; font-weight: 500; }
@@ -860,6 +874,7 @@
           <button role="tab" data-calendar="board" onclick="switchCalendar('board')">Board</button>
           <button role="tab" data-calendar="personal" onclick="switchCalendar('personal')">Calendar</button>
           <button role="tab" data-calendar="day" onclick="switchCalendar('day')">Day</button>
+          <button role="tab" data-calendar="week" onclick="switchCalendar('week')">Week</button>
         </div>
         <!-- Inside the Calendar tab: whose calendar. The tab opens on Maddy. -->
         <div class="tabs cal-toggle" role="group" aria-label="Whose calendar">
@@ -1021,9 +1036,10 @@
     // The Day tab is a view, not a calendar: entries keep a real calendar
     // ('personal' or 'maxinomics') and Day plans one date across both.
     // The Board tab is the Day view with the whole Notion board in place of
-    // the Now + Today list, so boardMode always comes with dayMode.
+    // the Now + Today list, so boardMode always comes with dayMode. The Week
+    // tab is the Day view with seven days side by side (weekMode).
     const CALENDARS = ['personal', 'maxinomics'];
-    const VIEWS = ['day', 'board'];
+    const VIEWS = ['day', 'board', 'week'];
     const TAB_STORAGE = 'calendarTab';
     const startTab = (() => {
       const fromHash = location.hash.slice(1);
@@ -1037,6 +1053,7 @@
     })();
     let dayMode = VIEWS.includes(startTab);
     let boardMode = startTab === 'board';
+    let weekMode = startTab === 'week';
     let activeCalendar = dayMode ? 'personal' : startTab;
 
     // Each tab has its own colors, and each color says what kind of entry
@@ -1467,7 +1484,7 @@
     function markActiveTab() {
       document.querySelectorAll('.tabs button').forEach(b => {
         const on = b.dataset.who ? !dayMode && b.dataset.who === activeCalendar
-          : dayMode ? b.dataset.calendar === (boardMode ? 'board' : 'day') : b.dataset.calendar === 'personal';
+          : dayMode ? b.dataset.calendar === (boardMode ? 'board' : weekMode ? 'week' : 'day') : b.dataset.calendar === 'personal';
         b.classList.toggle('active', on);
         b.setAttribute('aria-selected', on);
       });
@@ -1475,20 +1492,26 @@
 
     window.switchCalendar = async (calendar) => {
       if (VIEWS.includes(calendar)) {
-        const wantBoard = calendar === 'board';
-        if (dayMode && boardMode === wantBoard) return;
-        const wasOpen = dayMode;
+        const wantBoard = calendar === 'board', wantWeek = calendar === 'week';
+        if (dayMode && boardMode === wantBoard && weekMode === wantWeek) return;
+        const wasOpen = dayMode, newRange = weekMode !== wantWeek;
         dayMode = true;
         boardMode = wantBoard;
+        weekMode = wantWeek;
         try { localStorage.setItem(TAB_STORAGE, calendar); } catch {}
         history.replaceState(null, '', '#' + calendar);
         markActiveTab();
-        if (wasOpen) { document.body.classList.toggle('board-mode', boardMode); renderDay(); }
-        else openDayView();
+        if (wasOpen) {
+          document.body.classList.toggle('board-mode', boardMode);
+          document.body.classList.toggle('week-mode', weekMode);
+          selectedCard = null;
+          renderDay();
+          if (newRange) loadDay();
+        } else openDayView();
         return;
       }
       if (calendar === activeCalendar && !dayMode) return;
-      if (dayMode) { dayMode = false; boardMode = false; closeDayView(); }
+      if (dayMode) { dayMode = false; boardMode = false; weekMode = false; closeDayView(); }
       activeCalendar = calendar;
       try { localStorage.setItem(TAB_STORAGE, calendar); } catch {}
       history.replaceState(null, '', '#' + calendar);
@@ -1510,13 +1533,13 @@
     mobileQuery.addEventListener('change', () => location.reload());
 
     window.previousMonth = () => {
-      if (dayMode) { shiftDay(-1); return; }
+      if (dayMode) { shiftDay(weekMode ? -7 : -1); return; }
       currentDate.setDate(currentDate.getDate() - 7);
       renderCalendar();
     };
 
     window.nextMonth = () => {
-      if (dayMode) { shiftDay(1); return; }
+      if (dayMode) { shiftDay(weekMode ? 7 : 1); return; }
       currentDate.setDate(currentDate.getDate() + 7);
       renderCalendar();
     };
@@ -1944,6 +1967,14 @@
     // the card's date in Notion to that day, and ✓ marks the card Done there.
     const DAY_START = 6 * 60, DAY_END = 24 * 60, HOUR_PX = 56, SNAP = 15, DEFAULT_LEN = 30;
     let dayDate = toLocalDateStr(new Date());
+    // The Week tab shows the seven days from WEEK_START_DAY (0 = Sunday,
+    // 1 = Monday) that hold dayDate.
+    const WEEK_START_DAY = 0;
+    function weekOf(day) {
+      const back = (new Date(day + 'T12:00').getDay() - WEEK_START_DAY + 7) % 7;
+      return Array.from({ length: 7 }, (_, i) => shiftDate(day, i - back));
+    }
+    const viewDays = () => weekMode ? weekOf(dayDate) : [dayDate];
     let notionState = 'loading';
     let dayBlocks = [];
     let dayTrips = [];
@@ -2121,13 +2152,16 @@
       : `Notion is not connected yet. Paste your Notion key here once. It is kept on the server, not on this page. ${NOTION_KEY_FORM}`;
     const fmtClock = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(' ', '').toLowerCase();
 
+    let loadSeq = 0;
     async function loadDay() {
       const db = getWriteClient();
       if (!db) return;
+      const days = viewDays(), first = days[0], last = days[days.length - 1], seq = ++loadSeq;
       const [b, t] = await Promise.all([
-        db.from('day_blocks').select('*').eq('day', dayDate).order('start_min'),
-        db.from('trips').select('*').lte('start_date', dayDate + 'T23:59:59').gte('end_date', dayDate),
+        db.from('day_blocks').select('*').gte('day', first).lte('day', last).order('start_min'),
+        db.from('trips').select('*').lte('start_date', last + 'T23:59:59').gte('end_date', first),
       ]);
+      if (seq !== loadSeq) return;   // a newer day or week was asked for meanwhile
       if (b.error) console.error(b.error);
       if (t.error) console.error(t.error);
       dayBlocks = b.data || [];
@@ -2145,6 +2179,7 @@
     function openDayView() {
       document.body.classList.add('day-mode');
       document.body.classList.toggle('board-mode', boardMode);
+      document.body.classList.toggle('week-mode', weekMode);
       document.getElementById('dayView').hidden = false;
       renderDay();
       loadDay();
@@ -2156,20 +2191,29 @@
     }
 
     function closeDayView() {
-      document.body.classList.remove('day-mode', 'board-mode');
+      document.body.classList.remove('day-mode', 'board-mode', 'week-mode');
       document.getElementById('dayView').hidden = true;
     }
 
     function renderDayTitle() {
       const d = new Date(dayDate + 'T12:00:00');
-      const dayHtml = `${d.toLocaleDateString('en-US', { weekday: 'long' })} <span class="year">${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>`;
+      const md = x => new Date(x + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const days = viewDays(), range = `${md(days[0])} – ${md(days[days.length - 1])}`;
+      const dayHtml = weekMode ? `Week <span class="year">${range}</span>`
+        : `${d.toLocaleDateString('en-US', { weekday: 'long' })} <span class="year">${md(dayDate)}</span>`;
       document.getElementById('monthTitle').innerHTML = boardMode ? 'Board' : dayHtml;
-      document.getElementById('dayPhoneTitle').textContent = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      document.getElementById('dayPhoneTitle').textContent = weekMode ? range : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     }
 
+    const WEEK_COLUMNS = ['Now', 'Today', 'Next', 'Paused'];
     function renderDaySide() {
       const placed = new Set(dayBlocks.map(b => b.notion_id).filter(Boolean));
-      const dayCards = boardCards.filter(c => isOpenStatus(c.status));
+      // Day: Now and Today. Week: Now, Today and Next, and Paused cards dated in the week.
+      const days = viewDays(), first = days[0], last = days[days.length - 1];
+      const dayCards = (weekMode
+        ? boardCards.filter(c => WEEK_COLUMNS.includes(c.status) && (c.status !== 'Paused' || (dayOf(c) >= first && dayOf(c) <= last)))
+          .sort((a, b) => WEEK_COLUMNS.indexOf(a.status) - WEEK_COLUMNS.indexOf(b.status))
+        : boardCards.filter(c => isOpenStatus(c.status))).filter(c => !isDivider(c));
       const cards = dayCards.filter(c => !placed.has(c.id));
       const box = document.getElementById('dayCards');
       box.innerHTML = cards.map(c => `
@@ -2181,7 +2225,8 @@
         : notionState === 'no_token' || notionState === 'expired' ? notionKeyNote()
         : notionState === 'error' ? (boardAt ? `Notion is not answering. Showing cards from ${fmtClock(boardAt)}.` : 'Could not read Notion. Try ↻ Refresh.')
         : cards.length ? 'Drag a card onto a time, or tap it and then tap a time. To add something else, drag down on an empty spot.'
-        : dayCards.length ? 'Everything is on the timeline.' : 'Nothing in Now or Today on your Notion board.';
+        : dayCards.length ? 'Everything is on the timeline.'
+        : weekMode ? 'Nothing in Now, Today or Next, and nothing in Paused this week.' : 'Nothing in Now or Today on your Notion board.';
     }
 
     function renderDay() {
@@ -2190,14 +2235,27 @@
       renderDaySide();
       renderBoard();
 
-      const allDay = [], timed = [];
-      dayTrips.forEach(t => {
-        const tm = timeFromName(t.name);
-        const multi = t.start_date.split('T')[0] !== t.end_date.split('T')[0];
-        if (tm && !multi) timed.push({ ...t, ...tm }); else allDay.push(t);
-      });
-      document.getElementById('dayAllDay').innerHTML = allDay.map(t =>
-        `<span class="trip-badge ${t.created_by || 'unset'}">${escapeHtml(t.name)}</span>`).join('');
+      // Calendar entries on a day: timed ones (one day, a time in the name)
+      // sit on the timeline; the rest show above it.
+      const days = viewDays(), today = toLocalDateStr(new Date());
+      const entriesOn = d => {
+        const allDay = [], timed = [];
+        dayTrips.forEach(t => {
+          const from = t.start_date.slice(0, 10), to = t.end_date.slice(0, 10);
+          if (from > d || to < d) return;
+          const tm = timeFromName(t.name);
+          if (tm && from === to) timed.push({ ...t, ...tm }); else allDay.push(t);
+        });
+        return { allDay, timed };
+      };
+      const entries = new Map(days.map(d => [d, entriesOn(d)]));
+      const badges = list => list.map(t => `<span class="trip-badge ${t.created_by || 'unset'}">${escapeHtml(t.name)}</span>`).join('');
+      document.getElementById('dayAllDay').innerHTML = weekMode
+        ? days.map(d => {
+            const dt = new Date(d + 'T12:00:00');
+            return `<div class="wk-head"><span class="wk-day">${dt.toLocaleDateString('en-US', { weekday: 'short' })} ${dt.getDate()}</span>${badges(entries.get(d).allDay)}</div>`;
+          }).join('')
+        : badges(entries.get(dayDate).allDay);
 
       const tl = document.getElementById('dayTimeline');
       let html = '';
@@ -2205,45 +2263,49 @@
         const top = (m - DAY_START) * pxPerMin;
         html += `<div class="day-hour ${m % 60 ? 'half' : ''}" style="top:${top}px">${m % 60 ? '' : `<span>${fmtMin(m)}</span>`}</div>`;
       }
-      // Items that overlap in time sit side by side.
-      const items = [
-        ...timed.map(t => ({ fixed: t, s: Math.max(DAY_START, t.start), e: Math.min(DAY_END, t.end) })).filter(i => i.e > DAY_START),
-        ...dayBlocks.map(b => ({ block: b, s: b.start_min, e: b.end_min })),
-      ].sort((a, b) => a.s - b.s || b.e - a.e);
-      let cluster = [], clusterEnd = -1;
-      const settle = () => { const n = Math.max(...cluster.map(i => i.col)) + 1; cluster.forEach(i => { i.cols = n; }); };
-      items.forEach(i => {
-        if (i.s >= clusterEnd && cluster.length) { settle(); cluster = []; }
-        const used = cluster.filter(c => c.e > i.s).map(c => c.col);
-        i.col = 0;
-        while (used.includes(i.col)) i.col++;
-        cluster.push(i);
-        clusterEnd = Math.max(clusterEnd, i.e);
+      days.forEach((day, di) => {
+        // Items that overlap in time sit side by side.
+        const items = [
+          ...entries.get(day).timed.map(t => ({ fixed: t, s: Math.max(DAY_START, t.start), e: Math.min(DAY_END, t.end) })).filter(i => i.e > DAY_START),
+          ...dayBlocks.filter(b => b.day === day).map(b => ({ block: b, s: b.start_min, e: b.end_min })),
+        ].sort((a, b) => a.s - b.s || b.e - a.e);
+        let cluster = [], clusterEnd = -1;
+        const settle = () => { const n = Math.max(...cluster.map(i => i.col)) + 1; cluster.forEach(i => { i.cols = n; }); };
+        items.forEach(i => {
+          if (i.s >= clusterEnd && cluster.length) { settle(); cluster = []; }
+          const used = cluster.filter(c => c.e > i.s).map(c => c.col);
+          i.col = 0;
+          while (used.includes(i.col)) i.col++;
+          cluster.push(i);
+          clusterEnd = Math.max(clusterEnd, i.e);
+        });
+        if (cluster.length) settle();
+        const pos = i => `left:calc(${i.col * 100 / i.cols}% + 4px);width:calc(${100 / i.cols}% - 8px);top:${(i.s - DAY_START) * pxPerMin}px`;
+        let col = '';
+        items.filter(i => i.fixed).forEach(i => {
+          col += `<div class="dblock fixed trip-badge ${i.fixed.created_by || 'unset'}" style="${pos(i)};height:${Math.max(18, (i.e - i.s) * pxPerMin - 2)}px"><div class="t">${escapeHtml(i.fixed.name)}</div></div>`;
+        });
+        items.filter(i => i.block).forEach(i => {
+          const b = i.block;
+          const h = (b.end_min - b.start_min) * pxPerMin - 2;
+          col += `
+            <div class="dblock ${b.color || ''} ${b.done ? 'done' : ''}" data-block="${b.id}" style="${pos(i)};height:${h}px" title="${escapeHtml(b.title)}">
+              <div class="t">${nameHtml(b.title)}</div>
+              ${h > 30 ? `<div class="when">${fmtMin(b.start_min)}–${fmtMin(b.end_min)}</div>` : ''}
+              <div class="acts">
+                <button data-act="done" title="${b.done ? 'Not done' : 'Done'}">✓</button>
+                <button data-act="remove" title="Take off the timeline">×</button>
+              </div>
+              <div class="grip top"></div>
+              <div class="grip bottom"></div>
+            </div>`;
+        });
+        if (day === today) {
+          const n = new Date(), nm = n.getHours() * 60 + n.getMinutes();
+          if (nm >= DAY_START && nm < DAY_END) col += `<div class="day-now" style="top:${(nm - DAY_START) * pxPerMin}px"></div>`;
+        }
+        html += `<div class="day-col" data-day="${day}" style="left:${di * 100 / days.length}%;width:${100 / days.length}%">${col}</div>`;
       });
-      if (cluster.length) settle();
-      const pos = i => `left:calc(${i.col * 100 / i.cols}% + 4px);width:calc(${100 / i.cols}% - 8px);top:${(i.s - DAY_START) * pxPerMin}px`;
-      items.filter(i => i.fixed).forEach(i => {
-        html += `<div class="dblock fixed trip-badge ${i.fixed.created_by || 'unset'}" style="${pos(i)};height:${Math.max(18, (i.e - i.s) * pxPerMin - 2)}px"><div class="t">${escapeHtml(i.fixed.name)}</div></div>`;
-      });
-      items.filter(i => i.block).forEach(i => {
-        const b = i.block;
-        const h = (b.end_min - b.start_min) * pxPerMin - 2;
-        html += `
-          <div class="dblock ${b.color || ''} ${b.done ? 'done' : ''}" data-block="${b.id}" style="${pos(i)};height:${h}px" title="${escapeHtml(b.title)}">
-            <div class="t">${nameHtml(b.title)}</div>
-            ${h > 30 ? `<div class="when">${fmtMin(b.start_min)}–${fmtMin(b.end_min)}</div>` : ''}
-            <div class="acts">
-              <button data-act="done" title="${b.done ? 'Not done' : 'Done'}">✓</button>
-              <button data-act="remove" title="Take off the timeline">×</button>
-            </div>
-            <div class="grip top"></div>
-            <div class="grip bottom"></div>
-          </div>`;
-      });
-      if (dayDate === toLocalDateStr(new Date())) {
-        const n = new Date(), nm = n.getHours() * 60 + n.getMinutes();
-        if (nm >= DAY_START && nm < DAY_END) html += `<div class="day-now" style="top:${(nm - DAY_START) * pxPerMin}px"></div>`;
-      }
       tl.innerHTML = html;
       tl.style.height = (DAY_END - DAY_START) * pxPerMin + 'px';
     }
@@ -2252,6 +2314,14 @@
       const r = document.getElementById('dayTimeline').getBoundingClientRect();
       return DAY_START + (clientY - r.top) / pxPerMin;
     }
+    // The day under the pointer (the Week tab has seven columns), and its column.
+    function timelineDayAt(clientX) {
+      const days = viewDays();
+      const r = document.getElementById('dayTimeline').getBoundingClientRect();
+      const i = Math.floor((clientX - r.left) / (r.width / days.length));
+      return days[Math.max(0, Math.min(days.length - 1, i))];
+    }
+    const colOf = day => document.querySelector(`#dayTimeline .day-col[data-day="${day}"]`) || document.getElementById('dayTimeline');
     function overTimeline(x, y) {
       const r = document.getElementById('dayScroll').getBoundingClientRect();
       const tl = document.getElementById('dayTimeline').getBoundingClientRect();
@@ -2282,30 +2352,39 @@
       boardWrite(body, 'save that change');
     }
 
-    async function placeCard(cardId, startMin) {
+    // A card's Notion date becomes `day`. A card from Next, Paused or Backlog
+    // put on today moves to Today.
+    function scheduleCard(cardId, day, extra = {}) {
+      const card = boardCards.find(c => c.id === cardId);
+      const today = toLocalDateStr(new Date());
+      const toToday = !!card && !isOpenStatus(card.status) && day === today;
+      if (toToday) card.status = 'Today';
+      if (card && day >= today) card.date = day;   // what Notion gets below
+      notionSync({ action: 'schedule', id: cardId, day, ...extra, ...(toToday ? { status: 'Today' } : {}) });
+    }
+
+    async function placeCard(cardId, startMin, day = dayDate) {
       const card = boardCards.find(c => c.id === cardId);
       if (!card) return;
-      // A card from Next, Paused or Backlog placed on today's timeline moves to Today.
-      const toToday = !isOpenStatus(card.status) && dayDate === toLocalDateStr(new Date());
-      if (toToday) card.status = 'Today';
-      if (dayDate >= toLocalDateStr(new Date())) card.date = dayDate;   // what Notion gets below
       const start = clampStart(snap(startMin), DEFAULT_LEN);
-      const row = { day: dayDate, notion_id: card.id, title: card.title, color: cardColor(card.title, card.tags),
+      const row = { day, notion_id: card.id, title: card.title, color: cardColor(card.title, card.tags),
                     start_min: start, end_min: start + DEFAULT_LEN };
       const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
       dayBlocks.push(temp);
       selectedCard = null;
+      scheduleCard(card.id, day);
       renderDay();
       const data = await writeBlock(db => db.from('day_blocks').insert(row).select(), 'place it');
       if (data) { Object.assign(temp, data[0]); renderDay(); }
-      notionSync({ action: 'schedule', id: card.id, day: dayDate, ...(toToday ? { status: 'Today' } : {}) });
     }
 
     async function updateBlock(b, change) {
+      const newDay = 'day' in change && change.day !== b.day;
       Object.assign(b, change);
+      if (newDay && b.notion_id) scheduleCard(b.notion_id, b.day);
       renderDay();
       await writeBlock(db => db.from('day_blocks').update(change).eq('id', b.id).select(), 'save it');
-      if (b.notion_id && ('start_min' in change || 'end_min' in change))
+      if (b.notion_id && !newDay && ('start_min' in change || 'end_min' in change))
         notionSync({ action: 'schedule', id: b.notion_id, day: b.day, start_min: b.start_min, end_min: b.end_min });
     }
 
@@ -2325,7 +2404,7 @@
       return m ? +m[1] : null;
     }
 
-    async function createOwnBlock(start, end) {
+    async function createOwnBlock(start, end, day = dayDate) {
       const raw = (prompt(`What is it? Add a length to change ${fmtMin(start)}–${fmtMin(end)}, like "Meditate 20m" or "Gimbal 2h".`) || '').trim();
       if (!raw) { renderDay(); return; }
       // A length at the end of the name sets how long it is.
@@ -2335,7 +2414,7 @@
         const len = parseLength(tail[2]);
         if (len >= 5) { title = tail[1]; end = Math.min(DAY_END, start + len); }
       }
-      const row = { day: dayDate, title, color: cardColor(title), start_min: start, end_min: end };
+      const row = { day, title, color: cardColor(title), start_min: start, end_min: end };
       const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
       dayBlocks.push(temp);
       renderDay();
@@ -2346,10 +2425,11 @@
     window.addOwnBlock = async () => {
       const title = (prompt('What do you want to block out?') || '').trim();
       if (!title) return;
-      const now = new Date();
-      const base = dayDate === toLocalDateStr(now) ? now.getHours() * 60 + now.getMinutes() + 15 : 9 * 60;
+      const now = new Date(), today = toLocalDateStr(now), days = viewDays();
+      const day = days.includes(today) ? today : days[0];
+      const base = day === today ? now.getHours() * 60 + now.getMinutes() + 15 : 9 * 60;
       const start = clampStart(snap(base), 60);
-      const row = { day: dayDate, title, color: cardColor(title), start_min: start, end_min: start + 60 };
+      const row = { day, title, color: cardColor(title), start_min: start, end_min: start + 60 };
       const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
       dayBlocks.push(temp);
       renderDay();
@@ -3701,7 +3781,7 @@
         return;
       }
       // Tap a card, then tap a time.
-      if (selectedCard && !blockEl) placeCard(selectedCard, minuteAt(e.clientY));
+      if (selectedCard && !blockEl) placeCard(selectedCard, minuteAt(e.clientY), timelineDayAt(e.clientX));
     });
 
     // Dragging: cards onto the timeline, blocks up and down (or off the
@@ -3715,7 +3795,7 @@
       // Press on an empty spot and drag down to draw a new block.
       if (!card && !blockEl && e.target.closest('#dayTimeline')) {
         const start = Math.max(DAY_START, Math.min(DAY_END - SNAP, Math.floor(minuteAt(e.clientY) / SNAP) * SNAP));
-        dd = { kind: 'create', startMin: start, x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse' };
+        dd = { kind: 'create', day: timelineDayAt(e.clientX), startMin: start, x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse' };
         if (dd.touch) dd.timer = setTimeout(() => dayDragStart(), 300);
         return;
       }
@@ -3741,7 +3821,7 @@
         const p = document.createElement('div');
         p.className = 'dblock preview';
         p.style.cssText = 'left:4px;right:4px';
-        document.getElementById('dayTimeline').appendChild(p);
+        colOf(dd.day).appendChild(p);
         dd.el = p;
         if (navigator.vibrate) navigator.vibrate(10);
         return;
@@ -3785,13 +3865,14 @@
       if (x < r.left + 36) board.scrollLeft -= 14;
       else if (x > r.right - 36) board.scrollLeft += 14;
     }
-    function showDropLine(min) {
+    function showDropLine(min, day) {
       let line = document.querySelector('.day-drop-line');
       if (!line) {
         line = document.createElement('div');
         line.className = 'day-drop-line';
-        document.getElementById('dayTimeline').appendChild(line);
       }
+      const col = colOf(day);
+      if (line.parentNode !== col) col.appendChild(line);
       line.style.top = (min - DAY_START) * pxPerMin + 'px';
     }
     window.addEventListener('pointermove', (e) => {
@@ -3811,7 +3892,7 @@
         dd.ghost.style.left = e.clientX - 20 + 'px';
         dd.ghost.style.top = e.clientY - 14 + 'px';
         const over = overTimeline(e.clientX, e.clientY);
-        if (over) showDropLine(clampStart(snap(minuteAt(e.clientY)), DEFAULT_LEN));
+        if (over) showDropLine(clampStart(snap(minuteAt(e.clientY)), DEFAULT_LEN), timelineDayAt(e.clientX));
         else document.querySelectorAll('.day-drop-line').forEach(n => n.remove());
         if (boardMode) {
           const col = over ? null : columnAt(e.clientX, e.clientY);
@@ -3822,6 +3903,9 @@
       } else if (dd.kind === 'move') {
         const len = dd.block.end_min - dd.block.start_min;
         const start = clampStart(snap(minuteAt(e.clientY) - dd.grabMin), len);
+        // On the Week tab a block can move to another day.
+        const col = colOf(timelineDayAt(e.clientX));
+        if (dd.el.parentNode !== col) { col.appendChild(dd.el); dd.el.style.left = '4px'; dd.el.style.width = 'calc(100% - 8px)'; }
         dd.el.style.top = (start - DAY_START) * pxPerMin + 'px';
         dd.el.style.opacity = overTimeline(e.clientX, e.clientY) ? '' : '.35';
       } else {
@@ -3849,7 +3933,7 @@
         dayDragEnd();
         // A plain click with a card picked places that card (the click handler does it).
         if (!d.live && selectedCard) return;
-        setTimeout(() => createOwnBlock(s, e2), 0);
+        setTimeout(() => createOwnBlock(s, e2, d.day), 0);
         return;
       }
       const onBoard = d.kind === 'card' && d.el.classList.contains('bcard');
@@ -3866,7 +3950,7 @@
       const slot = onBoard && col ? showDropSlot(col, e.clientY) : null;
       dayDragEnd();
       if (d.kind === 'card') {
-        if (over) placeCard(d.cardId, m);
+        if (over) placeCard(d.cardId, m, timelineDayAt(e.clientX));
         else if (slot) placeAt(d.cardId, slot);
         else if (col) moveCard(d.cardId, col.dataset.status);
         else renderBoard();
@@ -3875,8 +3959,9 @@
       if (d.kind === 'move') {
         if (!over) { removeBlock(d.block); return; }
         const len = d.block.end_min - d.block.start_min;
-        const start = clampStart(snap(m - d.grabMin), len);
-        if (start !== d.block.start_min) updateBlock(d.block, { start_min: start, end_min: start + len });
+        const start = clampStart(snap(m - d.grabMin), len), day = timelineDayAt(e.clientX);
+        if (day !== d.block.day) updateBlock(d.block, { day, start_min: start, end_min: start + len });
+        else if (start !== d.block.start_min) updateBlock(d.block, { start_min: start, end_min: start + len });
         else renderDay();
         return;
       }
