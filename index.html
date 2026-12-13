@@ -4262,12 +4262,16 @@
     });
 
     // Esc closes the trip editor or a board card; the arrow keys move a week
-    // (or a day) while neither is open and nothing is being typed.
+    // (or a day) while neither is open and nothing is being typed. The Board
+    // shows no date, so there they move nothing; on Day and Week only left
+    // and right move, and up and down scroll the timeline. (Up and down had
+    // been moving the date unseen, so Week opened on last week, 2026-12-13.)
     window.addEventListener('keydown', (e) => {
       const modalOpen = document.getElementById('tripModal').classList.contains('active');
       if (e.key === 'Escape' && modalOpen) closeModal();
       if (e.key === 'Escape' && panelCard) { closeCardPanel(); return; }
       if (modalOpen || panelCard || isMobile || e.target.closest('input, textarea, select, [contenteditable]')) return;
+      if (boardMode || (dayMode && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))) return;
       if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') previousMonth();
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight') nextMonth();
     });
