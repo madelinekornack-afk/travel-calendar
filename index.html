@@ -493,8 +493,10 @@
     .dblock .acts { position: absolute; top: 2px; right: 4px; display: flex; gap: 2px; }
     .dblock .acts button { border: none; background: rgba(255,255,255,.7); border-radius: 4px; width: 22px; height: 20px; cursor: pointer; font-size: 12px; color: var(--ink-soft); }
     .dblock .acts button:hover { color: var(--ink); background: #fff; }
-    /* Grab the top or bottom edge to change when it starts or ends. A small bar shows on hover. */
-    .dblock .grip { position: absolute; left: 0; right: 0; height: 10px; cursor: ns-resize; z-index: 2; }
+    /* Grab the top or bottom edge to change when it starts or ends. A small bar shows on hover.
+       Each edge is at most a quarter of the block, so the middle always drags it; a very short
+       block has no top edge, so most of it drags (her ask 2026-12-13). */
+    .dblock .grip { position: absolute; left: 0; right: 0; height: min(10px, 25%); cursor: ns-resize; z-index: 2; }
     .dblock .grip.bottom { bottom: 0; }
     .dblock .grip.top { top: 0; right: 56px; }
     .dblock .grip::after { content: ''; position: absolute; left: 50%; width: 32px; height: 4px; margin-left: -16px; border-radius: 2px; background: var(--ink-soft); opacity: 0; transition: opacity .15s; }
@@ -502,6 +504,8 @@
     .dblock .grip.top::after { top: 2px; }
     .dblock:hover .grip::after, .dblock.dragging .grip::after { opacity: .55; }
     @media (hover: none) { .dblock .grip::after { opacity: .4; } }
+    .dblock.short .grip.bottom::after { height: 2px; bottom: 1px; }
+    .dblock.fixed .grip { height: 10px; }   /* calendar entries do not move, so their edges stay full size */
     .dblock.fixed { cursor: default; color: #fff; border: none; padding-right: 8px; opacity: .92; z-index: 2; }
     .dblock.dragging, .dcard.dragging { opacity: .85; box-shadow: 0 6px 16px rgba(0,0,0,.18); z-index: 50; pointer-events: none; }
     .drag-ghost { position: fixed; z-index: 1000; pointer-events: none; width: 240px; opacity: .9; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
@@ -2372,16 +2376,16 @@
         });
         items.filter(i => i.block).forEach(i => {
           const b = i.block;
-          const h = (b.end_min - b.start_min) * pxPerMin - 2;
+          const h = (b.end_min - b.start_min) * pxPerMin - 2, short = h < 24;
           col += `
-            <div class="dblock ${b.color || ''} ${b.done ? 'done' : ''}" data-block="${b.id}" style="${pos(i)};height:${h}px" title="${escapeHtml(b.title)}">
+            <div class="dblock ${b.color || ''} ${b.done ? 'done' : ''} ${short ? 'short' : ''}" data-block="${b.id}" style="${pos(i)};height:${h}px" title="${escapeHtml(b.title)}">
               <div class="t">${nameHtml(b.title)}</div>
               ${h > 30 ? `<div class="when">${fmtMin(b.start_min)}–${fmtMin(b.end_min)}</div>` : ''}
               <div class="acts">
                 <button data-act="done" title="${b.done ? 'Not done' : 'Done'}">✓</button>
                 <button data-act="remove" title="Take off the timeline">×</button>
               </div>
-              <div class="grip top"></div>
+              ${short ? '' : '<div class="grip top"></div>'}
               <div class="grip bottom"></div>
             </div>`;
         });
