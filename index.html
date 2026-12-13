@@ -2220,13 +2220,34 @@
         db.from('day_blocks').select('*').gte('day', first).lte('day', last).order('start_min'),
         db.from('trips').select('*').lte('start_date', last + 'T23:59:59').gte('end_date', first),
       ]);
+      const seeded = b.error ? [] : await seedWorkouts(db, days.filter(d => d >= toLocalDateStr(new Date())), b.data || []);
       if (seq !== loadSeq) return;   // a newer day or week was asked for meanwhile
       if (b.error) console.error(b.error);
       if (t.error) console.error(t.error);
-      dayBlocks = b.data || [];
+      dayBlocks = [...(b.data || []), ...seeded];
       dayTrips = (t.data || []).filter(x => !CYCLE_KEYS.includes(x.created_by));
       renderDay();
       if (notionState === 'ok') syncBlockNames();
+    }
+
+    // Every day from today on gets a 1-hour Workout block at 9am, once (her
+    // ask 2026-12-13). day_seeds remembers which days got theirs, so a
+    // workout she moves or removes stays as she left it; a day that already
+    // has a workout on it gets no second one.
+    const WORKOUT = { title: 'Workout', start_min: 9 * 60, end_min: 10 * 60 };
+    async function seedWorkouts(db, days, have) {
+      if (!days.length) return [];
+      const { data, error } = await db.from('day_seeds')
+        .upsert(days.map(day => ({ day })), { onConflict: 'day', ignoreDuplicates: true }).select();
+      if (error) { console.error('Workouts:', error); return []; }
+      const fresh = (data || []).map(r => r.day)
+        .filter(day => !have.some(b => b.day === day && /workout/i.test(b.title || '')));
+      if (!fresh.length) return [];
+      const res = await db.from('day_blocks')
+        .insert(fresh.map(day => ({ day, title: WORKOUT.title, color: ownColor(WORKOUT.title), start_min: WORKOUT.start_min, end_min: WORKOUT.end_min })))
+        .select();
+      if (res.error) { console.error('Workouts:', res.error); return []; }
+      return res.data || [];
     }
 
     function shiftDay(n) {
