@@ -582,10 +582,11 @@
     .bcard .bmeta:empty { display: none; }
     .bcard .checks + .bmeta { margin-top: 5px; }
     .bcard .bmeta .at { color: var(--accent); }
-    .bcard .bx { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border: none; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; opacity: 0; }
-    .bcard:hover .bx { opacity: 1; }
-    .bcard .bx:hover { color: var(--ink); background: rgba(0,0,0,.06); }
-    @media (hover: none) { .bcard .bx { display: none; } }
+    .dcard { position: relative; padding-right: 26px; }
+    .bcard .bx, .dcard .bx { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border: none; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; opacity: 0; }
+    .bcard:hover .bx, .dcard:hover .bx { opacity: 1; }
+    :is(.bcard, .dcard) .bx:hover { color: var(--ink); background: rgba(0,0,0,.06); }
+    @media (hover: none) { :is(.bcard, .dcard) .bx { display: none; } }
     .bcard.tmp { opacity: .6; }
     .bcard.flash { box-shadow: 0 0 0 2px var(--accent); }
     .bcard.divider { background: none; border: none; padding: 8px 2px; display: flex; align-items: center; min-height: 20px; }
@@ -2263,17 +2264,19 @@
     const WEEK_COLUMNS = ['Now', 'Today', 'Next', 'Paused'];
     function renderDaySide() {
       if (sideEdit) return;   // a name is being typed; the list redraws when it is done
+      if (dd && dd.live && dd.kind === 'card' && !dd.onBoard) { sideDirty = true; return; }   // redraws after the drag
       const placed = new Set(dayBlocks.map(b => b.notion_id).filter(Boolean));
-      // Day: Now and Today. Week: Now, Today and Next, and Paused cards dated in the week.
+      // Day: Now and Today. Week: Now, Today and Next, and Paused cards dated
+      // in the week. Each column in the Board's order, so moving a card here
+      // moves it on the Board too (her ask 2026-12-13).
       const days = viewDays(), first = days[0], last = days[days.length - 1];
-      const dayCards = (weekMode
-        ? boardCards.filter(c => WEEK_COLUMNS.includes(c.status) && (c.status !== 'Paused' || (dayOf(c) >= first && dayOf(c) <= last)))
-          .sort((a, b) => WEEK_COLUMNS.indexOf(a.status) - WEEK_COLUMNS.indexOf(b.status))
-        : boardCards.filter(c => isOpenStatus(c.status))).filter(c => !isDivider(c));
+      const dayCards = (weekMode ? WEEK_COLUMNS : ['Now', 'Today'])
+        .flatMap(st => columnOrder(boardCards.filter(c => c.status === st), st))
+        .filter(c => !isDivider(c) && (c.status !== 'Paused' || (dayOf(c) >= first && dayOf(c) <= last)));
       const cards = dayCards.filter(c => !placed.has(c.id));
       const box = document.getElementById('dayCards');
       box.innerHTML = cards.map(c => `
-        <div class="dcard ${cardColor(c.title, c.tags, c.color)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}"><div class="dt">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}<span class="dn">${nameHtml(c.title, c.rich)}</span></div><button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${fmtCardDate(c.date) || 'No date'}</button></div>`).join('');
+        <div class="dcard ${cardColor(c.title, c.tags, c.color)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}"><div class="dt">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}<span class="dn">${nameHtml(c.title, c.rich)}</span></div><button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${fmtCardDate(c.date) || 'No date'}</button><button type="button" class="bx" data-del="${c.id}" title="Delete card">×</button></div>`).join('');
       const note = document.getElementById('dayNote');
       note.className = 'day-note' + (notionState === 'error' ? ' error' : '');
       note.innerHTML =
@@ -3771,12 +3774,45 @@
     const dayCardsEl = document.getElementById('dayCards');
     dayCardsEl.addEventListener('click', (e) => {
       const dt = e.target.closest('[data-date-of]');
-      if (dt) toggleDatePop(dt);
+      if (dt) { toggleDatePop(dt); return; }
+      const del = e.target.closest('[data-del]');
+      if (del) deleteCard(del.dataset.del);   // to Notion's trash, with Undo
     });
     // On a computer, a click on a card in the list lets her type its name.
     // Enter or a click away renames the card in Notion (and on the Board);
     // Esc keeps the old name. Cmd+B bolds, as in the card panel.
     let sideEdit = null;   // { id, cancel }
+    let sideDirty = false; // the list changed while a card was dragging
+
+    // Drag a card within the list to move it: it lands in the Board column of
+    // the cards around it (its own column when either neighbor shares it),
+    // right after the card above, as a drop on the Board does.
+    function overSideList(x, y) {
+      const r = dayCardsEl.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top - 24 && y <= r.bottom + 24;
+    }
+    function sideSlot(d, y, mark) {
+      dayCardsEl.querySelectorAll('.sdrop').forEach(n => n.remove());
+      const all = [...dayCardsEl.querySelectorAll('.dcard[data-card]')], els = all.filter(el => el !== d.el);
+      let at = els.findIndex(el => { const b = el.getBoundingClientRect(); return y < b.top + b.height / 2; });
+      if (at < 0) at = els.length;
+      const cardOf = el => el && boardCards.find(c => c.id === el.dataset.card);
+      const me = boardCards.find(c => c.id === d.cardId), above = cardOf(els[at - 1]), below = cardOf(els[at]);
+      if (!me) return null;
+      const status = [above, below].some(c => c && c.status === me.status) ? me.status : (above || below).status;
+      if (mark) {
+        const line = document.createElement('div');
+        line.className = 'bdrop sdrop';
+        dayCardsEl.insertBefore(line, els[at] || null);
+      }
+      const inCol = c => c && c.status === status ? c.id : null;
+      return { status, after_id: inCol(above), before_id: inCol(below), idx: 0, unchanged: at === all.indexOf(d.el) };
+    }
+    function sideEdgeScroll(y) {
+      const side = document.querySelector('.day-side'), r = side.getBoundingClientRect();
+      if (y < r.top + 30) side.scrollTop -= 12;
+      else if (y > r.bottom - 30) side.scrollTop += 12;
+    }
     function editSideName(id, x, y) {
       const el = dayCardsEl.querySelector(`.dcard[data-card="${id}"] .dn`);
       if (!el || !notionReady()) return;
@@ -3980,10 +4016,11 @@
       else dd.el.classList.remove('dragging');
       document.querySelectorAll('.day-drop-line').forEach(n => n.remove());
       markColumn(null);
-      document.querySelectorAll('#board .bdrop').forEach(n => n.remove());
+      document.querySelectorAll('#board .bdrop, #dayCards .sdrop').forEach(n => n.remove());
       if (dd.live) { afterDrag = true; setTimeout(() => { afterDrag = false; }, 0); }
       dd = null;
       if (boardDirty) { boardDirty = false; renderBoard(); }
+      if (sideDirty) { sideDirty = false; renderDaySide(); }
     }
     // The board column (or the Done zone) under the pointer while a card drags.
     const columnAt = (x, y) => {
@@ -4035,6 +4072,9 @@
           markColumn(col);
           if (dd.onBoard) showDropSlot(col, e.clientY);
           edgeScroll(e.clientX);
+        } else if (!dd.onBoard) {
+          if (!over && overSideList(e.clientX, e.clientY)) { sideSlot(dd, e.clientY, true); sideEdgeScroll(e.clientY); }
+          else dayCardsEl.querySelectorAll('.sdrop').forEach(n => n.remove());
         }
       } else if (dd.kind === 'move') {
         const len = dd.block.end_min - dd.block.start_min;
@@ -4091,9 +4131,11 @@
       const m = minuteAt(e.clientY);
       const col = onBoard && !over ? columnAt(e.clientX, e.clientY) : null;
       const slot = onBoard && col ? showDropSlot(col, e.clientY) : null;
+      const listSlot = d.kind === 'card' && !onBoard && !boardMode && !over && overSideList(e.clientX, e.clientY) ? sideSlot(d, e.clientY, false) : null;
       dayDragEnd();
       if (d.kind === 'card') {
         if (over) placeCard(d.cardId, m, timelineDayAt(e.clientX));
+        else if (listSlot) { if (listSlot.unchanged) renderDaySide(); else placeAt(d.cardId, listSlot); }
         else if (slot) placeAt(d.cardId, slot);
         else if (col) moveCard(d.cardId, col.dataset.status);
         else renderBoard();
