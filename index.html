@@ -2554,7 +2554,8 @@
     const dayOf = c => (c.date || '').slice(0, 10);
     // Plain comparison, not localeCompare: collation would put '~' (undated) first.
     const byDay = c => dayOf(c) || '~';
-    const sortByDate = () => boardCards.sort((a, b) => byDay(a) < byDay(b) ? -1 : byDay(a) > byDay(b) ? 1 : 0);
+    const byDayCmp = (a, b) => byDay(a) < byDay(b) ? -1 : byDay(a) > byDay(b) ? 1 : 0;
+    const sortByDate = () => boardCards.sort(byDayCmp);
 
     // A new card is dated today (her default); she changes it in the panel.
     // Bold typed in the add box (`rich`) goes to Notion right after the card
@@ -2614,19 +2615,26 @@
     }
 
     // ----- Cards and lines placed by hand, kept in board_dividers -----
-    // A dropped card sits after the card it was dropped under; if that card has
-    // left the column, before the card it was dropped above; failing both, at
-    // the same position. Anything never dropped stays in Notion's date order.
+    // A dropped card sits after the card it was dropped under, or at the top if
+    // it was dropped at the top; if the card above has left the column, before
+    // the card it was dropped above; failing both, at the same position.
+    // Anything never dropped stays in Notion's date order.
+    function slotIndex(list, p) {
+      if (!p.after_id) return 0;
+      let at = list.findIndex(c => c.id === p.after_id);
+      if (at >= 0) return at + 1;
+      at = list.findIndex(c => c.id === p.before_id);
+      return at >= 0 ? at : Math.min(p.idx || 0, list.length);
+    }
+
     // Columns follow Notion: date order first, undated last. A saved spot only
     // orders a card (or line) among those of the same day (her ask 2026-12-09:
     // "these should sort in date order like they do in notion").
+    // Spots are found in the order she sees, already in date order, so a drop
+    // lands where she let go. Before, they were found in an unsorted order: a
+    // line dated a day earlier showed at the top but sat 10th there, so a card
+    // dropped above it landed 6th (her ask 2026-12-12).
     function columnOrder(list, status) {
-      const hand = placeByHand(list, status);
-      const pos = new Map(hand.map((c, i) => [c, i]));
-      return hand.slice().sort((a, b) => byDay(a) < byDay(b) ? -1 : byDay(a) > byDay(b) ? 1 : pos.get(a) - pos.get(b));
-    }
-
-    function placeByHand(list, status) {
       const byId = new Map(list.map(c => [c.id, c]));
       const spot = c => {
         const p = linePos[c.id];
@@ -2640,18 +2648,14 @@
         const fitsB = !B || isDivider(B) || d <= (dayOf(B) || '~');
         return fitsA && fitsB ? p : null;
       };
-      const out = list.filter(c => !spot(c));
+      const out = list.filter(c => !spot(c)).sort(byDayCmp);
       list.filter(spot)
         .sort((a, b) => (spot(a).updated_at || '').localeCompare(spot(b).updated_at || ''))
         .forEach(l => {
-          const p = spot(l);
-          let at = out.findIndex(c => c.id === p.after_id);
-          if (at >= 0) at += 1;
-          else {
-            at = out.findIndex(c => c.id === p.before_id);
-            if (at < 0) at = Math.min(p.idx || 0, out.length);
-          }
-          out.splice(at, 0, l);
+          const at = slotIndex(out, spot(l));
+          // Stay among the cards of its own day, so date order always holds.
+          const d = byDay(l), lo = out.filter(c => byDay(c) < d).length, hi = out.filter(c => byDay(c) <= d).length;
+          out.splice(Math.max(lo, Math.min(at, hi)), 0, l);
         });
       return out;
     }
@@ -2697,9 +2701,7 @@
     // Notion). Her rule: an open card never gets a past date.
     function dayForSlot(c, slot) {
       const list = columnOrder(boardCards.filter(x => x.status === slot.status && x.id !== c.id), slot.status);
-      let at = list.findIndex(x => x.id === slot.after_id);
-      if (at >= 0) at += 1;
-      else { at = list.findIndex(x => x.id === slot.before_id); if (at < 0) at = Math.min(slot.idx || 0, list.length); }
+      const at = slotIndex(list, slot);
       const up = list.slice(0, at).reverse().find(x => !isDivider(x)), down = list.slice(at).find(x => !isDivider(x));
       let day;
       if (isDivider(c)) day = up ? dayOf(up) : down ? dayOf(down) : '';
