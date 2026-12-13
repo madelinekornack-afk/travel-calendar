@@ -468,6 +468,8 @@
     div.pop-name { cursor: text; overflow-wrap: anywhere; }
     .color-pop .cp-tags { margin-bottom: 8px; }
     .color-pop[hidden] { display: none; }
+    .pop-dup { margin-top: 8px; border: 1px dashed var(--line); background: #fff; color: var(--ink-soft); border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
+    .pop-dup:hover { color: var(--ink); border-color: var(--muted); }
     .day-add { width: 100%; border: 1px dashed var(--line); background: none; border-radius: 8px; padding: 7px; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
     .day-add:hover { border-color: var(--muted); color: var(--ink); }
     .day-note { font-size: 12px; color: var(--ink-soft); line-height: 1.45; margin-top: 10px; }
@@ -2517,6 +2519,22 @@
       if (data) { Object.assign(temp, data[0]); renderDay(); }
     }
 
+    // A copy of a block, same name, color and length, on the calendar only
+    // (her pick 2026-12-13): a card's copy is not linked to the Notion card.
+    // Option-drag a block, or Duplicate in the box a click opens.
+    async function duplicateBlock(b, day, start) {
+      const card = b.notion_id && boardCards.find(c => c.id === b.notion_id);
+      const len = b.end_min - b.start_min;
+      start = clampStart(start, len);
+      const row = { day, title: card ? card.title : b.title, color: card ? cardColor(card.title, card.tags, card.color) : b.color || '',
+                    start_min: start, end_min: start + len };
+      const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
+      dayBlocks.push(temp);
+      renderDay();
+      const data = await writeBlock(db => db.from('day_blocks').insert(row).select(), 'copy it');
+      if (data) { Object.assign(temp, data[0]); renderDay(); }
+    }
+
     window.addOwnBlock = async () => {
       const title = (prompt('What do you want to block out?') || '').trim();
       if (!title) return;
@@ -3974,6 +3992,7 @@
       const kind = card ? 'card' : grip ? (grip.classList.contains('top') ? 'resizeTop' : 'resize') : 'move';
       const b = blockEl && dayBlocks.find(x => x.id === blockEl.dataset.block);
       dd = { kind, el: card || blockEl, cardId: card && card.dataset.card, block: b,
+             copy: kind === 'move' && e.altKey,   // Option-drag drags a copy; the block stays
              onBoard: !!(card && card.classList.contains('bcard')),
              x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse',
              grabMin: b ? minuteAt(e.clientY) - b.start_min : 0 };
@@ -4003,6 +4022,13 @@
         document.body.appendChild(g);
         dd.ghost = g;
         if (dd.el.classList.contains('bcard')) dd.el.classList.add('dragging');
+      } else if (dd.copy) {
+        const g = dd.el.cloneNode(true);
+        g.removeAttribute('data-block');
+        g.classList.add('dragging');
+        dd.el.parentNode.appendChild(g);
+        dd.el = g;
+        dd.clone = true;
       } else dd.el.classList.add('dragging');
       if (navigator.vibrate) navigator.vibrate(10);
     }
@@ -4010,7 +4036,7 @@
       if (!dd) return;
       clearTimeout(dd.timer);
       if (dd.ghost) dd.ghost.remove();
-      if (dd.kind === 'create') { if (dd.el) dd.el.remove(); }
+      if (dd.kind === 'create' || dd.clone) { if (dd.el) dd.el.remove(); }
       else dd.el.classList.remove('dragging');
       document.querySelectorAll('.day-drop-line').forEach(n => n.remove());
       markColumn(null);
@@ -4141,9 +4167,10 @@
         return;
       }
       if (d.kind === 'move') {
-        if (!over) { removeBlock(d.block); return; }
         const len = d.block.end_min - d.block.start_min;
         const start = clampStart(snap(m - d.grabMin), len), day = timelineDayAt(e.clientX);
+        if (d.copy) { if (over) duplicateBlock(d.block, day, start); else renderDay(); return; }
+        if (!over) { removeBlock(d.block); return; }
         if (day !== d.block.day) updateBlock(d.block, { day, start_min: start, end_min: start + len });
         else if (start !== d.block.start_min) updateBlock(d.block, { start_min: start, end_min: start + len });
         else renderDay();
@@ -4185,7 +4212,8 @@
       colorPop.innerHTML = (b.list
         ? `<div class="pop-name" contenteditable="true" role="textbox" aria-label="Name">${nameHtml(card.title, card.rich)}</div>${tagChips(card)}`
         : `<input class="pop-name" type="text" aria-label="Name" value="${escapeHtml(card ? card.title : b.title)}">`)
-        + `<div class="pop-colors">${colorChoices(current, card ? 'Auto' : 'None')}</div>`;
+        + `<div class="pop-colors">${colorChoices(current, card ? 'Auto' : 'None')}</div>`
+        + (b.list ? '' : '<button type="button" class="pop-dup" data-dup title="Add a copy right after it, on the calendar only">Duplicate</button>');
       colorPop.hidden = false;
       const w = colorPop.offsetWidth, h = colorPop.offsetHeight;
       colorPop.style.left = Math.min(Math.max(8, x - w / 2), innerWidth - w - 8) + 'px';
@@ -4228,6 +4256,13 @@
     colorPop.addEventListener('click', (e) => {
       const tg = e.target.closest('[data-tag]');
       if (tg && colorFor && colorFor.list) { toggleTag(colorFor.notion_id, tg.dataset.tag); return; }   // the box stays open
+      if (e.target.closest('[data-dup]') && colorFor && !colorFor.list) {
+        const b = colorFor;
+        closeColorPop(true);   // keeps a name typed first
+        const cur = dayBlocks.find(x => x.id === b.id) || b;
+        duplicateBlock(cur, cur.day, cur.end_min);   // right after it
+        return;
+      }
       const co = e.target.closest('[data-color]');
       if (!co || !colorFor) return;
       const b = colorFor, name = co.dataset.color;
