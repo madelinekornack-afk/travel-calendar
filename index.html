@@ -442,12 +442,22 @@
     }
     .dcard.selected { box-shadow: 0 0 0 2px var(--ink); }
     .dcard .st { font-size: 10px; font-weight: 600; color: #4E8A5F; text-transform: uppercase; margin-right: 4px; }
-    :is(.dcard, .dblock, .bcard).c-grey { background: #F4F1EC; border-color: #E6E0D6; }
-    :is(.dcard, .dblock, .bcard).c-m { background: #E7EFE9; border-color: #CFDDD3; }
-    :is(.dcard, .dblock, .bcard).c-ret { background: #F7F0DA; border-color: #E8DDB8; }
-    :is(.dcard, .dblock, .bcard).c-shop { background: #EFE9F5; border-color: #DCD0E8; }
-    :is(.dcard, .dblock, .bcard).c-wed { background: #F7E8EE; border-color: #EBD2DD; }
-    :is(.dcard, .dblock, .bcard).c-phil { background: #E3EDF4; border-color: #C9DBE7; }
+    :is(.dcard, .dblock, .bcard, .sw).c-grey { background: #F4F1EC; border-color: #E6E0D6; }
+    :is(.dcard, .dblock, .bcard, .sw).c-m { background: #E7EFE9; border-color: #CFDDD3; }
+    :is(.dcard, .dblock, .bcard, .sw).c-ret { background: #F7F0DA; border-color: #E8DDB8; }
+    :is(.dcard, .dblock, .bcard, .sw).c-shop { background: #EFE9F5; border-color: #DCD0E8; }
+    :is(.dcard, .dblock, .bcard, .sw).c-wed { background: #F7E8EE; border-color: #EBD2DD; }
+    :is(.dcard, .dblock, .bcard, .sw).c-phil { background: #E3EDF4; border-color: #C9DBE7; }
+    :is(.dcard, .dblock, .bcard, .sw).c-work { background: #DDEFEB; border-color: #BCDCD4; }
+    /* Picking a color: a row in the card panel, a small popover for a block. */
+    .cp-colors, .color-pop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .cp-colors { margin: -6px 0 14px; }
+    .sw { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); background: #fff; cursor: pointer; padding: 0; }
+    .sw.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); }
+    .sw-auto { border: 1px dashed var(--line); background: #fff; color: var(--ink-soft); border-radius: 10px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
+    .sw-auto.on { border: 1px solid var(--ink); color: var(--ink); }
+    .color-pop { position: fixed; z-index: 1500; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(46,42,38,.18); }
+    .color-pop[hidden] { display: none; }
     .day-add { width: 100%; border: 1px dashed var(--line); background: none; border-radius: 8px; padding: 7px; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
     .day-add:hover { border-color: var(--muted); color: var(--ink); }
     .day-note { font-size: 12px; color: var(--ink-soft); line-height: 1.45; margin-top: 10px; }
@@ -987,6 +997,7 @@
   </div>
 
   <div class="datepop" id="datePop" hidden></div>
+  <div class="color-pop" id="colorPop" hidden></div>
 
   <div class="toast" id="toast" hidden><span id="toastText"></span><button id="toastUndo" type="button">Undo</button></div>
 
@@ -1998,8 +2009,15 @@
       [c => nameHas(c, 'Wedding'), 'c-wed'],
       [c => nameHas(c, 'Return'), 'c-ret'],
     ];
-    const boardColor = c => (COLOR_RULES.find(([test]) => test(c)) || [, ''])[1];
-    const cardColor = (title, tags = []) => boardColor({ title, tags });
+    // Colors she can pick for a card or a block (her ask 2026-12-13). A card's
+    // pick is saved in its Notion "Color" property and beats the rules above;
+    // with none picked, the rules decide. A block she adds named "Work" is teal.
+    const PICK_COLORS = [['teal', 'c-work'], ['blue', 'c-phil'], ['green', 'c-m'], ['yellow', 'c-ret'],
+                         ['purple', 'c-shop'], ['pink', 'c-wed'], ['grey', 'c-grey']];
+    const pickedClass = name => (PICK_COLORS.find(([n]) => n === name) || [])[1] || '';
+    const boardColor = c => pickedClass(c.color) || (COLOR_RULES.find(([test]) => test(c)) || [, ''])[1];
+    const cardColor = (title, tags = [], color) => boardColor({ title, tags, color });
+    const ownColor = title => /^work\b/i.test(title.trim()) ? 'c-work' : cardColor(title);
     const fmtMin = m => {
       const h = Math.floor(m / 60) % 24, mm = m % 60;
       return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''}${h < 12 ? 'am' : 'pm'}`;
@@ -2008,9 +2026,17 @@
     const clampStart = (m, len) => Math.max(DAY_START, Math.min(DAY_END - len, m));
 
     // "🧹 9:30am Cleaners" and "🎬 7am–6pm Video shoot" carry their time in the name.
+    // A time with no am or pm at the start of a name, like "2:30 - Alteration",
+    // is read as 7:00 to 11:59 in the morning and 12:00 to 6:59 in the
+    // afternoon, for an hour (her ask 2026-12-13).
     function timeFromName(name) {
       const t = name.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*[–-]\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm))?/i);
-      if (!t) return null;
+      if (!t) {
+        const b = name.match(/^\s*(\d{1,2}):(\d{2})\b/);
+        if (!b || +b[1] > 12 || +b[2] > 59) return null;
+        const h = +b[1] % 12 + (+b[1] >= 7 && +b[1] <= 11 ? 0 : 12), start = h * 60 + +b[2];
+        return { start, end: start + 60 };
+      }
       const toMin = (h, m, ap) => ((+h % 12) + (ap.toLowerCase() === 'pm' ? 12 : 0)) * 60 + (+m || 0);
       const start = toMin(t[1], t[2], t[3]);
       const end = t[4] ? toMin(t[4], t[5], t[6]) : start + 60;
@@ -2112,7 +2138,7 @@
       dayBlocks.forEach(b => {
         const c = b.notion_id && byId.get(b.notion_id);
         if (!c) return;
-        const change = { title: c.title, color: cardColor(c.title, c.tags) };
+        const change = { title: c.title, color: cardColor(c.title, c.tags, c.color) };
         if (change.title === b.title && change.color === (b.color || '')) return;
         Object.assign(b, change);
         changed = true;
@@ -2217,7 +2243,7 @@
       const cards = dayCards.filter(c => !placed.has(c.id));
       const box = document.getElementById('dayCards');
       box.innerHTML = cards.map(c => `
-        <div class="dcard ${cardColor(c.title, c.tags)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}${nameHtml(c.title, c.rich)}</div>`).join('');
+        <div class="dcard ${cardColor(c.title, c.tags, c.color)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}${nameHtml(c.title, c.rich)}</div>`).join('');
       const note = document.getElementById('dayNote');
       note.className = 'day-note' + (notionState === 'error' ? ' error' : '');
       note.innerHTML =
@@ -2367,7 +2393,7 @@
       const card = boardCards.find(c => c.id === cardId);
       if (!card) return;
       const start = clampStart(snap(startMin), DEFAULT_LEN);
-      const row = { day, notion_id: card.id, title: card.title, color: cardColor(card.title, card.tags),
+      const row = { day, notion_id: card.id, title: card.title, color: cardColor(card.title, card.tags, card.color),
                     start_min: start, end_min: start + DEFAULT_LEN };
       const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
       dayBlocks.push(temp);
@@ -2414,7 +2440,7 @@
         const len = parseLength(tail[2]);
         if (len >= 5) { title = tail[1]; end = Math.min(DAY_END, start + len); }
       }
-      const row = { day, title, color: cardColor(title), start_min: start, end_min: end };
+      const row = { day, title, color: ownColor(title), start_min: start, end_min: end };
       const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
       dayBlocks.push(temp);
       renderDay();
@@ -2429,7 +2455,7 @@
       const day = days.includes(today) ? today : days[0];
       const base = day === today ? now.getHours() * 60 + now.getMinutes() + 15 : 9 * 60;
       const start = clampStart(snap(base), 60);
-      const row = { day, title, color: cardColor(title), start_min: start, end_min: start + 60 };
+      const row = { day, title, color: ownColor(title), start_min: start, end_min: start + 60 };
       const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
       dayBlocks.push(temp);
       renderDay();
@@ -2841,6 +2867,23 @@
     }
 
     // Tags: one click on a chip adds or removes it. Colors follow at once.
+    // The swatches: `none` is the button that clears the pick (Auto for a
+    // card, which goes back to the rules; None for a block, which is white).
+    function colorChoices(current, none) {
+      return `<button type="button" class="sw-auto ${current ? '' : 'on'}" data-color="">${none}</button>`
+        + PICK_COLORS.map(([n, cls]) => `<button type="button" class="sw ${cls} ${current === n ? 'on' : ''}" data-color="${n}" title="${n[0].toUpperCase() + n.slice(1)}" aria-label="${n}"></button>`).join('');
+    }
+    // A card's color, saved in Notion; its blocks on the timeline follow.
+    async function setCardColor(id, name) {
+      const c = boardCards.find(x => x.id === id);
+      if (!c || isTmp(id) || !notionReady() || (c.color || '') === name) return;
+      const old = c.color;
+      c.color = name || undefined;
+      redrawCards();
+      syncBlockNames();
+      await boardWrite({ action: 'color', id, color: name }, 'change the color', () => { c.color = old; redrawCards(); syncBlockNames(); });
+    }
+
     async function toggleTag(id, tag) {
       const c = boardCards.find(x => x.id === id);
       if (!c || isTmp(id) || !notionReady()) return;
@@ -3152,6 +3195,7 @@
         ${dateRow(c)}
         ${tagOptions.length ? `<div class="cp-tags" aria-label="Tags">${tagOptions.map(o =>
           `<button type="button" data-tag="${escapeHtml(o.name)}" class="tag-${escapeHtml(o.color || 'default')} ${(c.tags || []).includes(o.name) ? 'on' : ''}">${escapeHtml(o.name)}</button>`).join('')}</div>` : ''}
+        ${isDivider(c) ? '' : `<div class="cp-colors" aria-label="Color">${colorChoices(c.color || '', 'Auto')}</div>`}
         ${isDivider(c) ? '' : `
           <div class="cp-label">Checklist</div>
           <div class="cp-items">${it ? it.items.map(i => `
@@ -3218,6 +3262,8 @@
       const id = panelCard;
       const tg = e.target.closest('[data-tag]');
       if (tg) { toggleTag(id, tg.dataset.tag); return; }
+      const co = e.target.closest('[data-color]');
+      if (co) { setCardColor(id, co.dataset.color); return; }
       const dy = e.target.closest('[data-day]');
       if (dy) { setCardDate(id, dy.dataset.day); return; }
       const pd = e.target.closest('[data-date-of]');
@@ -3939,9 +3985,15 @@
       const onBoard = d.kind === 'card' && d.el.classList.contains('bcard');
       if (!d.live) {
         dayDragEnd();
-        // A tap on a board card opens it; a tap on a Day card picks it.
+        // A tap on a board card opens it; a tap on a Day card picks it; a
+        // click on a block opens its colors.
         if (onBoard) openCardPanel(d.cardId);
         else if (d.kind === 'card') { selectedCard = selectedCard === d.cardId ? null : d.cardId; renderDaySide(); }
+        else if (d.block && !e.target.closest('button')) {
+          const b = d.block, x = e.clientX, y = e.clientY;
+          clearTimeout(colorTimer);
+          colorTimer = setTimeout(() => openColorPop(b, x, y), 250);
+        }
         return;
       }
       const over = overTimeline(e.clientX, e.clientY);
@@ -3970,8 +4022,37 @@
       else renderDay();
     });
 
+    // Click a block to pick its color. A card's block takes the card's color
+    // (saved in Notion); a block she added keeps its own.
+    const colorPop = document.getElementById('colorPop');
+    let colorTimer = null, colorFor = null;
+    function openColorPop(b, x, y) {
+      const card = b.notion_id && boardCards.find(c => c.id === b.notion_id);
+      if (b.notion_id && !card) return;
+      colorFor = b;
+      const current = card ? card.color || '' : (PICK_COLORS.find(([, cls]) => cls === b.color) || [''])[0];
+      colorPop.innerHTML = colorChoices(current, card ? 'Auto' : 'None');
+      colorPop.hidden = false;
+      const w = colorPop.offsetWidth, h = colorPop.offsetHeight;
+      colorPop.style.left = Math.min(Math.max(8, x - w / 2), innerWidth - w - 8) + 'px';
+      colorPop.style.top = (y + 12 + h > innerHeight - 8 ? Math.max(8, y - h - 12) : y + 12) + 'px';
+    }
+    function closeColorPop() { colorFor = null; colorPop.hidden = true; }
+    colorPop.addEventListener('click', (e) => {
+      const co = e.target.closest('[data-color]');
+      if (!co || !colorFor) return;
+      const b = colorFor, name = co.dataset.color;
+      closeColorPop();
+      if (b.notion_id) setCardColor(b.notion_id, name);
+      else if ((b.color || '') !== pickedClass(name)) updateBlock(b, { color: pickedClass(name) });
+    });
+    document.addEventListener('pointerdown', (e) => { if (colorFor && !colorPop.contains(e.target)) closeColorPop(); }, true);
+    window.addEventListener('keydown', (e) => { if (colorFor && e.key === 'Escape') closeColorPop(); });
+
     // Double-click a block to type how long it is: "90", "1.5h", "1h30".
     document.getElementById('dayTimeline').addEventListener('dblclick', (e) => {
+      clearTimeout(colorTimer);
+      closeColorPop();
       const el = e.target.closest('.dblock[data-block]');
       if (!el || e.target.closest('button')) return;
       const b = dayBlocks.find(x => x.id === el.dataset.block);
@@ -3986,7 +4067,17 @@
     });
 
     // Keep the red "now" line moving.
-    setInterval(() => { if (dayMode && !dd) renderDay(); }, 60000);
+    setInterval(() => { rollToToday(); if (dayMode && !dd) renderDay(); }, 60000);
+    // At midnight the Day and Week tabs move on to the new day, unless another
+    // day was picked with the arrows (her ask 2026-12-13).
+    let lastToday = toLocalDateStr(new Date());
+    function rollToToday() {
+      const now = toLocalDateStr(new Date());
+      if (now === lastToday) return;
+      if (dayDate === lastToday) { dayDate = now; if (dayMode) loadDay(); }
+      lastToday = now;
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) rollToToday(); });
 
     window.closeModal = () => {
       document.getElementById('tripModal').classList.remove('active');
