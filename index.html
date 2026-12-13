@@ -450,7 +450,11 @@
     :is(.dcard, .dblock, .bcard, .sw).c-shop { background: #EFE9F5; border-color: #DCD0E8; }
     :is(.dcard, .dblock, .bcard, .sw).c-wed { background: #F7E8EE; border-color: #EBD2DD; }
     :is(.dcard, .dblock, .bcard, .sw).c-phil { background: #E3EDF4; border-color: #C9DBE7; }
-    :is(.dcard, .dblock, .bcard, .sw).c-work { background: #DDEFEB; border-color: #BCDCD4; }
+    :is(.dcard, .dblock, .bcard, .sw).c-work { background: #C9E8E2; border-color: #8FC9BE; }   /* a deeper teal, so Work and Maxinomics green differ (2026-12-13) */
+    :is(.dcard, .dblock, .bcard, .sw).c-orange { background: #FBE5D2; border-color: #EDC29D; }
+    :is(.dcard, .dblock, .bcard, .sw).c-red { background: #F8DFDB; border-color: #E8B7B0; }
+    :is(.dcard, .dblock, .bcard, .sw).c-brown { background: #EDE2D5; border-color: #D3BFA8; }
+    :is(.dcard, .dblock, .bcard, .sw).c-slate { background: #E3E6EC; border-color: #BFC6D2; }
     /* Picking a color: a row in the card panel, a small popover for a block. */
     .cp-colors, .pop-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .cp-colors { margin: -6px 0 14px; }
@@ -2038,13 +2042,16 @@
     ];
     // Colors she can pick for a card or a block (her ask 2026-12-13). A card's
     // pick is saved in its Notion "Color" property and beats the rules above;
-    // with none picked, the rules decide. A block she adds named "Work" is teal.
+    // with none picked, the rules decide. A block she adds named "Work" is
+    // teal, and one named "Workout" is orange (her ask 2026-12-13, with
+    // orange, red, brown and slate added to the picker).
     const PICK_COLORS = [['teal', 'c-work'], ['blue', 'c-phil'], ['green', 'c-m'], ['yellow', 'c-ret'],
-                         ['purple', 'c-shop'], ['pink', 'c-wed'], ['grey', 'c-grey']];
+                         ['orange', 'c-orange'], ['red', 'c-red'], ['purple', 'c-shop'], ['pink', 'c-wed'],
+                         ['brown', 'c-brown'], ['slate', 'c-slate'], ['grey', 'c-grey']];
     const pickedClass = name => (PICK_COLORS.find(([n]) => n === name) || [])[1] || '';
     const boardColor = c => pickedClass(c.color) || (COLOR_RULES.find(([test]) => test(c)) || [, ''])[1];
     const cardColor = (title, tags = [], color) => boardColor({ title, tags, color });
-    const ownColor = title => /^work\b/i.test(title.trim()) ? 'c-work' : cardColor(title);
+    const ownColor = title => /^workout\b/i.test(title.trim()) ? 'c-orange' : /^work\b/i.test(title.trim()) ? 'c-work' : cardColor(title);
     const fmtMin = m => {
       const h = Math.floor(m / 60) % 24, mm = m % 60;
       return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''}${h < 12 ? 'am' : 'pm'}`;
