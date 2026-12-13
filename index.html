@@ -2029,10 +2029,12 @@
     // A time with no am or pm at the start of a name, like "2:30 - Alteration",
     // is read as 7:00 to 11:59 in the morning and 12:00 to 6:59 in the
     // afternoon, for an hour (her ask 2026-12-13).
+    const TIME_RE = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*[–-]\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm))?/i;
+    const BARE_TIME_RE = /^\s*(\d{1,2}):(\d{2})\b/;
     function timeFromName(name) {
-      const t = name.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*[–-]\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm))?/i);
+      const t = name.match(TIME_RE);
       if (!t) {
-        const b = name.match(/^\s*(\d{1,2}):(\d{2})\b/);
+        const b = name.match(BARE_TIME_RE);
         if (!b || +b[1] > 12 || +b[2] > 59) return null;
         const h = +b[1] % 12 + (+b[1] >= 7 && +b[1] <= 11 ? 0 : 12), start = h * 60 + +b[2];
         return { start, end: start + 60 };
@@ -2041,6 +2043,14 @@
       const start = toMin(t[1], t[2], t[3]);
       const end = t[4] ? toMin(t[4], t[5], t[6]) : start + 60;
       return { start, end: end > start ? end : start + 60 };
+    }
+    // A new time written into a name, in place of the old one:
+    // "💇 3:30pm Hair" -> "💇 3:30pm–5pm Hair". An hour is just the start.
+    function nameWithTime(name, s, e) {
+      const when = fmtMin(s) + (e - s === 60 ? '' : '–' + fmtMin(e));
+      if (TIME_RE.test(name)) return name.replace(TIME_RE, when);
+      if (BARE_TIME_RE.test(name)) return name.replace(BARE_TIME_RE, when);
+      return `${when} ${name}`;
     }
 
     const NOTION_FN = 'notion-day';
@@ -2309,7 +2319,7 @@
         const pos = i => `left:calc(${i.col * 100 / i.cols}% + 4px);width:calc(${100 / i.cols}% - 8px);top:${(i.s - DAY_START) * pxPerMin}px`;
         let col = '';
         items.filter(i => i.fixed).forEach(i => {
-          col += `<div class="dblock fixed trip-badge ${i.fixed.created_by || 'unset'}" style="${pos(i)};height:${Math.max(18, (i.e - i.s) * pxPerMin - 2)}px"><div class="t">${escapeHtml(i.fixed.name)}</div></div>`;
+          col += `<div class="dblock fixed trip-badge ${i.fixed.created_by || 'unset'}" data-trip="${i.fixed.id}" style="${pos(i)};height:${Math.max(18, (i.e - i.s) * pxPerMin - 2)}px"><div class="t">${escapeHtml(i.fixed.name)}</div><div class="grip top"></div><div class="grip bottom"></div></div>`;
         });
         items.filter(i => i.block).forEach(i => {
           const b = i.block;
@@ -3838,6 +3848,17 @@
       if (e.button !== 0 || e.target.closest('button, input, form, a')) return;
       const card = e.target.closest('.dcard, .bcard[data-card]');
       const blockEl = e.target.closest('.dblock[data-block]');
+      // A timed calendar entry's top or bottom edge changes its time (her ask 2026-12-13).
+      const tripGrip = !card && !blockEl && e.target.closest('.dblock[data-trip] .grip');
+      if (tripGrip) {
+        const el = tripGrip.closest('.dblock'), trip = dayTrips.find(x => String(x.id) === el.dataset.trip);
+        const tm = trip && timeFromName(trip.name);
+        if (!tm) return;
+        dd = { kind: tripGrip.classList.contains('top') ? 'resizeTop' : 'resize', el, trip, block: { start_min: tm.start, end_min: tm.end },
+               x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse' };
+        if (dd.touch) dd.timer = setTimeout(() => dayDragStart(), 300);
+        return;
+      }
       // Press on an empty spot and drag down to draw a new block.
       if (!card && !blockEl && e.target.closest('#dayTimeline')) {
         const start = Math.max(DAY_START, Math.min(DAY_END - SNAP, Math.floor(minuteAt(e.clientY) / SNAP) * SNAP));
@@ -3989,7 +4010,7 @@
         // click on a block opens its colors.
         if (onBoard) openCardPanel(d.cardId);
         else if (d.kind === 'card') { selectedCard = selectedCard === d.cardId ? null : d.cardId; renderDaySide(); }
-        else if (d.block && !e.target.closest('button')) {
+        else if (d.block && !d.trip && !e.target.closest('button')) {
           const b = d.block, x = e.clientX, y = e.clientY;
           clearTimeout(colorTimer);
           colorTimer = setTimeout(() => openColorPop(b, x, y), 250);
@@ -4018,9 +4039,22 @@
         return;
       }
       const [s2, e2] = resizeRange(d, e.clientY);
-      if (s2 !== d.block.start_min || e2 !== d.block.end_min) updateBlock(d.block, { start_min: s2, end_min: e2 });
-      else renderDay();
+      if (s2 === d.block.start_min && e2 === d.block.end_min) renderDay();
+      else if (d.trip) setTripTime(d.trip, s2, e2);
+      else updateBlock(d.block, { start_min: s2, end_min: e2 });
     });
+
+    // A calendar entry's time lives in its name, so a new time is written there.
+    async function setTripTime(t, s, e) {
+      const old = t.name, name = nameWithTime(old, s, e);
+      const listed = trips.find(x => x.id === t.id);
+      if (name === old) { renderDay(); return; }
+      t.name = name;
+      if (listed) listed.name = name;
+      renderDay();
+      const saved = await writeBlock(db => db.from('trips').update({ name }).eq('id', t.id).select(), 'change its time');
+      if (!saved) { t.name = old; if (listed) listed.name = old; renderDay(); }
+    }
 
     // Click a block to pick its color. A card's block takes the card's color
     // (saved in Notion); a block she added keeps its own.
