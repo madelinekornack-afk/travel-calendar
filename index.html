@@ -646,7 +646,7 @@
     /* Notes: free lines that never show on the card. */
     .cp-notes-label { margin-top: 16px; }
     .cp-notes { min-height: 30px; cursor: text; padding-bottom: 2px; }
-    .nl { display: flex; align-items: flex-start; gap: 8px; padding: 1px 0; }
+    .nl { display: flex; align-items: flex-start; gap: 8px; padding: 1px 0; margin-left: calc(var(--d, 0) * 24px); }
     .nl .ck { width: 16px; height: 16px; margin: 4px 0 0; font-size: 11px; line-height: 13px; }
     .nline { flex: 1; min-width: 0; padding: 2px 0; font-size: 14px; line-height: 1.45; color: var(--ink); outline: none; white-space: pre-wrap; word-break: break-word; }
     .nline b { font-weight: 700; }
@@ -3333,11 +3333,12 @@
     // app has them too. A line is text or a to-do: typing [] (or [ ]) and a
     // space at its start makes a to-do, as in Notion; a checklist in the
     // notes stays off the card. They save a moment after typing stops, and
-    // when the card closes.
+    // when the card closes. Tab puts a line under the one above it and
+    // Shift+Tab moves it back out, as in Notion (her ask 2026-12-12).
     let notes = { cardId: null, state: 'idle', lines: [], dirty: false, saving: false, timer: null };
     let noteSeq = 0;
     const noteKey = () => 'n' + (++noteSeq);
-    const blankNote = (kind = 'text') => ({ k: noteKey(), id: null, kind, text: '', rich: null, checked: false });
+    const blankNote = (kind = 'text', depth = 0) => ({ k: noteKey(), id: null, kind, text: '', rich: null, checked: false, depth });
 
     async function loadNotes(id) {
       if (notes.cardId === id && (notes.dirty || notes.saving)) return;   // keep what is still being saved
@@ -3367,10 +3368,34 @@
       if (notes.state === 'loading') return '<div class="hint">Loading notes…</div>';
       if (notes.state === 'error') return '<div class="hint">Could not load the notes. Close the card and open it again.</div>';
       const only = notes.lines.length === 1 && !notes.lines[0].text;
+      fixNoteDepths();
       return notes.lines.map(l => l.kind === 'other'
-        ? `<div class="nl other" data-k="${l.k}">${escapeHtml(l.label)}, in Notion</div>`
-        : `<div class="nl ${l.kind}${l.checked ? ' on' : ''}" data-k="${l.k}">${l.kind === 'todo'
+        ? `<div class="nl other" data-k="${l.k}" style="--d:${depthOf(l)}">${escapeHtml(l.label)}, in Notion</div>`
+        : `<div class="nl ${l.kind}${l.checked ? ' on' : ''}" data-k="${l.k}" style="--d:${depthOf(l)}">${l.kind === 'todo'
             ? `<button type="button" class="ck ${l.checked ? 'on' : ''}" data-ncheck aria-label="${l.checked ? 'Uncheck' : 'Check'}"></button>` : ''}<div class="nline" contenteditable="true" role="textbox" aria-label="Note" data-k="${l.k}"${only ? ' data-placeholder="Notes stay off the card. Type [] for a checkbox."' : ''}>${richHtml(l.rich, l.text)}</div></div>`).join('');
+    }
+
+    // A line sits at most one level under the line above it, and never under
+    // a block the page cannot show (an image, say).
+    function fixNoteDepths() {
+      notes.lines.forEach((l, i) => {
+        const prev = notes.lines[i - 1];
+        const max = !prev ? 0 : depthOf(prev) + (prev.kind === 'other' ? 0 : 1);
+        if (depthOf(l) > max) l.depth = max;
+      });
+    }
+    // Tab: the line, with its sub-lines, goes one level under the line above
+    // it at its level. Shift+Tab: it moves out a level, and the lines below it
+    // at its old level become its sub-lines, as in Notion, so nothing moves
+    // on screen. Returns whether anything changed.
+    function indentNote(i, dir) {
+      const l = notes.lines[i], dep = depthOf(l);
+      if (dir > 0) {
+        const above = notes.lines.slice(0, i).reverse().find(x => depthOf(x) <= dep);
+        if (!above || depthOf(above) < dep || above.kind === 'other') return false;
+      } else if (!dep) return false;
+      subtree(notes.lines, l).forEach(x => { x.depth = depthOf(x) + dir; });
+      return true;
     }
 
     function focusNote(k, at) {
@@ -3397,7 +3422,7 @@
       if (!notionReady()) return;
       const id = notes.cardId;
       const lines = notes.lines.filter(l => l.kind === 'other' || l.text.trim())
-        .map(({ k, id, kind, text, rich, checked }) => ({ k, id, kind, text, rich, checked }));
+        .map(({ k, id, kind, text, rich, checked, depth }) => ({ k, id, kind, text, rich, checked, depth: depth || 0 }));
       notes.saving = true;
       notes.dirty = false;
       try {
@@ -3472,12 +3497,16 @@
       if (e.key === 'Enter') {
         e.preventDefault();
         syncNote(t);
-        // Enter on an empty to-do ends the list, as in Notion.
+        // Enter on an empty line under another moves it out a level; on an
+        // empty to-do it ends the list, as in Notion.
+        if (!l.text && depthOf(l) && indentNote(i, -1)) { noteChanged(); rerenderNotes(); focusNote(l.k, 0); return; }
         if (l.kind === 'todo' && !l.text) { l.kind = 'text'; noteChanged(); rerenderNotes(); focusNote(l.k, 0); return; }
         // Split at the cursor: the rest of the line moves to a new line below.
         const [left, right] = splitPieces(readLine(t, false).rich || [{ t: t.textContent, b: false }], sel.start);
         Object.assign(l, fromPieces(left));
-        const next = { ...blankNote(l.kind), ...fromPieces(right.length ? splitPieces(right, sel.end - sel.start)[1] : []) };
+        // The new line starts at this line's level, or as its first sub-line when it has some.
+        const depth = Math.max(depthOf(l), depthOf(notes.lines[i + 1] || {}));
+        const next = { ...blankNote(l.kind, depth), ...fromPieces(right.length ? splitPieces(right, sel.end - sel.start)[1] : []) };
         notes.lines.splice(i + 1, 0, next);
         noteChanged();
         rerenderNotes();
@@ -3498,6 +3527,10 @@
         noteChanged();
         rerenderNotes();
         focusNote(prev.k, at);
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        syncNote(t);
+        if (indentNote(i, e.shiftKey ? -1 : 1)) { noteChanged(); rerenderNotes(); focusNote(l.k, sel.start); }
       } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         const lines = [...panelEl.querySelectorAll('.nline')], at = lines.indexOf(t);
         const wraps = t.clientHeight > (parseFloat(getComputedStyle(t).lineHeight) || 20) * 1.6;

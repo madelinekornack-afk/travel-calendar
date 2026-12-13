@@ -21,6 +21,7 @@
 // to-dos (a checklist inside notes stays off the card, too). `notes` reads
 // them; `set_notes` saves the whole list, editing blocks in place when the
 // order allows and rewriting the toggle's lines when it does not.
+// Nested notes (2026-12-12): note lines carry a `depth`, like checklist items.
 // Tags (2026-12-08): `schema` lists the Tag options with their Notion colors,
 // and `tags` sets a card's tags. Only existing options are offered; new tags
 // are made in Notion.
@@ -202,6 +203,9 @@ async function writeTree(token: string, parentId: string, nodes: any[], position
 }
 
 // ----- Notes: the lines inside the card page's "Notes" toggle -----
+// Lines can nest, as in Notion: Tab in the calendar puts a line under the
+// one above it (her ask 2026-12-12). They come back as one list in page
+// order, where `depth` 0 is top level.
 const isNotesBox = (b: any) => b.type === "toggle" && plain(b.toggle?.rich_text).trim().toLowerCase() === "notes";
 function noteLine(b: any) {
   const t = b[b.type];
@@ -209,56 +213,128 @@ function noteLine(b: any) {
   if (t && Array.isArray(t.rich_text)) return { id: b.id, kind: "text", type: b.type, text: plain(t.rich_text), rich: segs(t.rich_text) };
   return { id: b.id, kind: "other", label: String(b.type).replace(/_/g, " ") };
 }
-const noteBlock = (l: any) => l.kind === "todo"
-  ? { object: "block", type: "to_do", to_do: { rich_text: richText(l.rich, l.text), checked: !!l.checked } }
-  : { object: "block", type: "paragraph", paragraph: { rich_text: richText(l.rich, l.text) } };
 const kidsOf = async (token: string, id: string) =>
   (await notion(token, `blocks/${id}/children?page_size=100`, "GET")).results.filter((b: any) => !b.in_trash);
+// Every line in the toggle, sub-lines included; `blk` and `parent` stay here.
+async function noteTree(token: string, boxId: string) {
+  const out: any[] = [];
+  const walk = async (id: string, depth: number) => {
+    for (const b of await kidsOf(token, id)) {
+      const l: any = { ...noteLine(b), depth, parent: id, blk: b };
+      out.push(l);
+      if (b.has_children && l.kind !== "other" && depth < 8) await walk(b.id, depth + 1);
+    }
+  };
+  await walk(boxId, 0);
+  return out;
+}
+// A new block for line `l`. When it replaces block `was` (the line moved), it
+// keeps that block's type and color, and its links and mentions when the
+// text did not change.
+function noteBlock(l: any, was?: any) {
+  const type = l.kind === "todo" ? "to_do" : was && was.blk.type !== "to_do" && COPYABLE.includes(was.blk.type) ? was.blk.type : "paragraph";
+  const same = was && was.blk.type === type && was.text === l.text && JSON.stringify(was.rich || null) === JSON.stringify(l.rich || null);
+  const body: any = { rich_text: same ? copyRich(was.blk[type]?.rich_text) : richText(l.rich, l.text) };
+  if (was?.blk[type]?.color) body.color = was.blk[type].color;
+  if (type === "to_do") body.checked = !!l.checked;
+  return { object: "block", type, [type]: body };
+}
+// Write `lines` (top level first, then each line's sub-lines) at the end of
+// `boxId`. Returns [{ k, id }].
+async function writeNotes(token: string, boxId: string, lines: any[], was: Map<string, any>) {
+  const roots: any[] = [], stack: any[] = [];
+  for (const l of lines) {
+    const node = { l, kids: [] as any[] };
+    stack.length = Math.min(stack.length, l.depth);
+    (stack.length ? stack[stack.length - 1].kids : roots).push(node);
+    stack.push(node);
+  }
+  const out: any[] = [];
+  const write = async (parentId: string, nodes: any[]) => {
+    const res = await notion(token, `blocks/${parentId}/children`, "PATCH",
+      { children: nodes.map((n) => noteBlock(n.l, was.get(n.l.id))) });
+    const made = res.results.slice(-nodes.length);
+    for (let i = 0; i < nodes.length; i++) {
+      out.push({ k: nodes[i].l.k, id: made[i].id });
+      if (nodes[i].kids.length) await write(made[i].id, nodes[i].kids);
+    }
+  };
+  if (roots.length) await write(boxId, roots);
+  return out;
+}
 
-// Save the notes as `want` ([{ k, id?, kind, text, rich, checked }], in order).
-// Returns [{ k, id }] so the page can match its lines to Notion blocks.
+// Save the notes as `want` ([{ k, id?, kind, text, rich, checked, depth }],
+// in order). Returns [{ k, id }] so the page can match its lines to blocks.
+// Text changes and added or removed lines are made in place. A line that
+// changed level or place, or changed kind, cannot move in Notion, so then
+// the lines are written again in order.
 async function setNotes(token: string, pageId: string, want: any[]) {
   const top = await kidsOf(token, pageId);
-  let box = top.find(isNotesBox);
+  const box = top.find(isNotesBox);
+  const cur = box ? await noteTree(token, box.id) : [];
+  const byId = new Map(cur.map((c) => [c.blk.id, c]));
+  // A line from a page that sends no depth keeps its level.
+  want = want.filter((l) => l.kind !== "other" || byId.has(l.id));
+  want.forEach((l, i) => {
+    const prev = want[i - 1], had = l.id && byId.get(l.id);
+    const max = !prev ? 0 : prev.kind === "other" ? prev.depth : prev.depth + 1;
+    const d = Number.isInteger(l.depth) ? l.depth : had ? had.depth : 0;
+    l.depth = Math.max(0, Math.min(max, d));
+  });
   const fresh = want.filter((l) => l.kind !== "other");
   if (!box) {
     if (!fresh.length) return [];
-    const res = await notion(token, `blocks/${pageId}/children`, "PATCH", {
-      children: [{ object: "block", type: "toggle", toggle: { rich_text: text("Notes"), children: fresh.map(noteBlock) } }],
-    });
-    const made = await kidsOf(token, res.results[0].id);
-    return fresh.map((l, i) => ({ k: l.k, id: made[i]?.id }));
+    const res = await notion(token, `blocks/${pageId}/children`, "PATCH",
+      { children: [{ object: "block", type: "toggle", toggle: { rich_text: text("Notes") } }] });
+    return writeNotes(token, res.results[0].id, fresh, byId);
   }
   if (!want.length) { await notion(token, `blocks/${box.id}`, "DELETE"); return []; }
-  const kids = await kidsOf(token, box.id);
-  const byId = new Map(kids.map((k: any) => [k.id, k]));
+
   // A line keeps its block while the kind (text or to-do) is unchanged.
-  const kept = want.map((l) => { const k = l.id && byId.get(l.id); return k && noteLine(k).kind === l.kind ? k : null; });
-  const keptIds = kept.filter(Boolean).map((k: any) => k.id);
-  const firstNew = kept.findIndex((k) => !k);
-  const inOrder = keptIds.join() === kids.filter((k: any) => keptIds.includes(k.id)).map((k: any) => k.id).join()
-    && (firstNew < 0 || kept.slice(firstNew).every((k) => !k));
-  if (inOrder) {
-    for (const k of kids) if (!keptIds.includes(k.id)) await notion(token, `blocks/${k.id}`, "DELETE");
-    for (let i = 0; i < want.length; i++) {
-      const l = want[i], k: any = kept[i];
-      if (!k || l.kind === "other") continue;
-      const cur: any = noteLine(k);
-      if (cur.text === l.text && JSON.stringify(cur.rich || null) === JSON.stringify(l.rich || null)
-          && (l.kind !== "todo" || cur.checked === !!l.checked)) continue;
-      const body: any = { rich_text: richText(l.rich, l.text) };
-      if (k.type === "to_do") body.checked = !!l.checked;
-      await notion(token, `blocks/${k.id}`, "PATCH", { [k.type]: body });
+  const kept = want.map((l) => { const c = l.id && byId.get(l.id); return c && c.kind === l.kind ? c : null; });
+  const parentAt = want.map((l, i) => { for (let j = i - 1; j >= 0; j--) if (want[j].depth < l.depth) return j; return -1; });
+  const keptIds = kept.filter(Boolean).map((c: any) => c.blk.id);
+  const inPlace = kept.every((c: any, i) => !c || c.parent === (parentAt[i] < 0 ? box.id : kept[parentAt[i]]?.blk.id))
+    && keptIds.join() === cur.filter((c) => keptIds.includes(c.blk.id)).map((c) => c.blk.id).join();
+  if (inPlace) {
+    // Removed lines go (a removed line's sub-lines go with it).
+    for (const c of cur) {
+      if (!keptIds.includes(c.blk.id) && (c.parent === box.id || keptIds.includes(c.parent))) {
+        await notion(token, `blocks/${c.blk.id}`, "DELETE");
+      }
     }
-    const tail = firstNew < 0 ? [] : want.slice(firstNew);
-    const added = tail.length ? (await notion(token, `blocks/${box.id}/children`, "PATCH", { children: tail.map(noteBlock) })).results : [];
-    return [...want.map((l, i) => kept[i] ? { k: l.k, id: (kept[i] as any).id } : null).filter(Boolean),
-            ...tail.map((l, i) => ({ k: l.k, id: added[i]?.id }))];
+    const ids: string[] = [];
+    for (let i = 0; i < want.length; i++) {
+      const l = want[i], c: any = kept[i];
+      if (c) {
+        ids[i] = c.blk.id;
+        if (l.kind === "other" || (c.text === l.text && JSON.stringify(c.rich || null) === JSON.stringify(l.rich || null)
+            && (l.kind !== "todo" || c.checked === !!l.checked))) continue;
+        const body: any = { rich_text: richText(l.rich, l.text) };
+        if (c.blk.type === "to_do") body.checked = !!l.checked;
+        await notion(token, `blocks/${c.blk.id}`, "PATCH", { [c.blk.type]: body });
+        continue;
+      }
+      // A new line goes right after the line above it at its level, or first
+      // under its parent.
+      let after = -1;
+      for (let j = i - 1; j > parentAt[i]; j--) if (want[j].depth === l.depth) { after = j; break; }
+      const res = await notion(token, `blocks/${parentAt[i] < 0 ? box.id : ids[parentAt[i]]}/children`, "PATCH", {
+        children: [noteBlock(l)],
+        position: after >= 0 ? { type: "after_block", after_block: { id: ids[after] } } : { type: "start" },
+      });
+      ids[i] = res.results[0].id;
+    }
+    return want.map((l, i) => ({ k: l.k, id: ids[i] })).filter((x, i) => want[i].kind !== "other");
   }
-  // Lines moved, were inserted in the middle or changed kind: rewrite them in order.
-  for (const k of kids) if (noteLine(k).kind !== "other") await notion(token, `blocks/${k.id}`, "DELETE");
-  const added = (await notion(token, `blocks/${box.id}/children`, "PATCH", { children: fresh.map(noteBlock) })).results;
-  return fresh.map((l, i) => ({ k: l.k, id: added[i]?.id }));
+  // Lines moved, changed level or changed kind: write them again in order.
+  // Top-level blocks the calendar cannot show (images, tables) stay; one
+  // nested inside a line would be lost, so then nothing changes.
+  if (cur.some((c) => c.kind === "other" && c.depth > 0)) {
+    throw new NotionError("the notes hold a block the calendar cannot copy; change them in Notion", 400, "bad_request");
+  }
+  for (const c of cur) if (c.depth === 0 && c.kind !== "other") await notion(token, `blocks/${c.blk.id}`, "DELETE");
+  return writeNotes(token, box.id, fresh, byId);
 }
 
 Deno.serve(async (req) => {
@@ -434,14 +510,18 @@ Deno.serve(async (req) => {
 
     if (action === "notes") {
       const box = (await kidsOf(token, need(b.id, "id"))).find(isNotesBox);
-      return json({ notes: box ? (await kidsOf(token, box.id)).map(noteLine) : [] });
+      return json({ notes: box ? (await noteTree(token, box.id)).map(({ blk: _b, parent: _p, ...l }) => l) : [] });
     }
 
     if (action === "set_notes") {
       const want = (Array.isArray(b.lines) ? b.lines : []).slice(0, 100).filter((l: any) => l && (
         ((l.kind === "text" || l.kind === "todo") && typeof l.text === "string" && l.text.trim())
         || (l.kind === "other" && typeof l.id === "string")));
-      want.forEach((l: any) => { if (l.id && !ID.test(l.id)) l.id = null; l.text = String(l.text || "").slice(0, 2000); });
+      want.forEach((l: any) => {
+        if (l.id && !ID.test(l.id)) l.id = null;
+        l.text = String(l.text || "").slice(0, 2000);
+        if (l.depth != null) l.depth = Math.max(0, Math.min(8, Math.floor(Number(l.depth)) || 0));
+      });
       return json({ ids: await setNotes(token, need(b.id, "id"), want) });
     }
 
