@@ -22,6 +22,8 @@
 // them; `set_notes` saves the whole list, editing blocks in place when the
 // order allows and rewriting the toggle's lines when it does not.
 // Nested notes (2026-12-12): note lines carry a `depth`, like checklist items.
+// Colors (2026-12-13): `color` saves a color picked in the calendar in the
+// card's "Color" text property; cards come back with `color`.
 // Tags (2026-12-08): `schema` lists the Tag options with their Notion colors,
 // and `tags` sets a card's tags. Only existing options are offered; new tags
 // are made in Notion.
@@ -109,6 +111,7 @@ function card(p: any) {
     status: p.properties.Status?.status?.name,
     date: p.properties.date?.date?.start || null,
     tags: (p.properties.Tag?.multi_select || []).map((o: any) => o.name),
+    color: plain(p.properties.Color?.rich_text) || undefined,
     url: p.url,
     created: p.created_time,
     edited: p.last_edited_time,
@@ -405,6 +408,15 @@ Deno.serve(async (req) => {
       const p = await notion(token, `pages/${need(b.id, "id")}`, "PATCH", {
         properties: { Tag: { multi_select: names.map((name: string) => ({ name: name.slice(0, 100) })) } },
       });
+      return json({ card: card(p) });
+    }
+
+    // A color picked in the calendar (teal, blue, ...), kept in the card's
+    // "Color" text property; empty clears it.
+    if (action === "color") {
+      const color = String(b.color || "").trim().slice(0, 20);
+      const p = await notion(token, `pages/${need(b.id, "id")}`, "PATCH",
+        { properties: { Color: { rich_text: color ? text(color) : [] } } });
       return json({ card: card(p) });
     }
 
