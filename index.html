@@ -1519,7 +1519,7 @@
           document.body.classList.toggle('week-mode', weekMode);
           selectedCard = null;
           renderDay();
-          if (newRange) loadDay();
+          if (newRange) { scrollTimeline(); loadDay(); }
         } else openDayView();
         return;
       }
@@ -1992,7 +1992,23 @@
     let dayBlocks = [];
     let dayTrips = [];
     let selectedCard = null;
-    const pxPerMin = HOUR_PX / 60;
+    let pxPerMin = HOUR_PX / 60;
+    // The Week tab makes its hours tall enough that 6am to 8pm fills the
+    // window; later hours are a scroll away (her ask 2026-12-13). The Day
+    // tab and phones keep HOUR_PX.
+    const WEEK_FIT_END = 20 * 60;
+    function sizeHours() {
+      const room = document.getElementById('dayScroll').clientHeight - 20;   // less the top padding and room for the 8pm label
+      pxPerMin = weekMode && !isMobile && room > 200 ? Math.max(0.5, room / (WEEK_FIT_END - DAY_START)) : HOUR_PX / 60;
+    }
+    // Week opens at 6am; Day opens an hour before now.
+    function scrollTimeline() {
+      if (isMobile) return;
+      const now = new Date();
+      const from = weekMode ? DAY_START : Math.max(DAY_START, now.getHours() * 60 - 60);
+      document.getElementById('dayScroll').scrollTop = (from - DAY_START) * pxPerMin;
+    }
+    window.addEventListener('resize', () => { if (dayMode && weekMode && !dd) renderDay(); });
 
     // Card colors copy the color rules of "View I use" in her Notion app, in
     // the same order: the first match wins (read from the app 2026-12-08).
@@ -2222,10 +2238,7 @@
       renderDay();
       loadDay();
       refreshBoard();
-      const now = new Date();
-      const scrollTo = Math.max(DAY_START, now.getHours() * 60 - 60);
-      const sc = document.getElementById('dayScroll');
-      if (!isMobile) sc.scrollTop = (scrollTo - DAY_START) * pxPerMin;
+      scrollTimeline();
     }
 
     function closeDayView() {
@@ -2295,6 +2308,7 @@
           }).join('')
         : badges(entries.get(dayDate).allDay);
 
+      sizeHours();
       const tl = document.getElementById('dayTimeline');
       let html = '';
       for (let m = DAY_START; m < DAY_END; m += 30) {
