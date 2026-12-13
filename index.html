@@ -2027,15 +2027,16 @@
     // the same order: the first match wins (read from the app 2026-12-08).
     // Grey for Paused (her "waiting" column) and Backlog beats the Ask Phil
     // tag; "Ask Phil" typed in the name stays blue everywhere. Name tests
-    // ignore case, as Notion's "contains" does.
+    // ignore case, as Notion's "contains" does. Maxinomics shows slate here,
+    // not Notion's green (her pick 2026-12-13, the color of her Fertility card).
     const nameHas = (c, text) => (c.title || '').toLowerCase().includes(text.toLowerCase());
     const tagged = (c, tag) => (c.tags || []).includes(tag);
     const COLOR_RULES = [
       [c => nameHas(c, 'Ask Phil'), 'c-phil'],
       [c => c.status === 'Paused' || c.status === 'Backlog', 'c-grey'],
-      [c => nameHas(c, 'M -'), 'c-m'],
+      [c => nameHas(c, 'M -'), 'c-slate'],
       [c => tagged(c, 'Ask Phil'), 'c-phil'],
-      [c => tagged(c, 'Maxinomics'), 'c-m'],
+      [c => tagged(c, 'Maxinomics'), 'c-slate'],
       [c => nameHas(c, 'Wedding - Shop'), 'c-shop'],
       [c => nameHas(c, 'Wedding'), 'c-wed'],
       [c => nameHas(c, 'Return'), 'c-ret'],
@@ -2043,15 +2044,15 @@
     // Colors she can pick for a card or a block (her ask 2026-12-13). A card's
     // pick is saved in its Notion "Color" property and beats the rules above;
     // with none picked, the rules decide. A block she adds named "Work" is
-    // teal, and one named "Workout" is orange (her ask 2026-12-13, with
-    // orange, red, brown and slate added to the picker).
+    // brown, and one named "Workout" is purple (her picks 2026-12-13, from
+    // the colors she gave Monday's Work and the Workouts).
     const PICK_COLORS = [['teal', 'c-work'], ['blue', 'c-phil'], ['green', 'c-m'], ['yellow', 'c-ret'],
                          ['orange', 'c-orange'], ['red', 'c-red'], ['purple', 'c-shop'], ['pink', 'c-wed'],
                          ['brown', 'c-brown'], ['slate', 'c-slate'], ['grey', 'c-grey']];
     const pickedClass = name => (PICK_COLORS.find(([n]) => n === name) || [])[1] || '';
     const boardColor = c => pickedClass(c.color) || (COLOR_RULES.find(([test]) => test(c)) || [, ''])[1];
     const cardColor = (title, tags = [], color) => boardColor({ title, tags, color });
-    const ownColor = title => /^workout\b/i.test(title.trim()) ? 'c-orange' : /^work\b/i.test(title.trim()) ? 'c-work' : cardColor(title);
+    const ownColor = title => /^workout\b/i.test(title.trim()) ? 'c-shop' : /^work\b/i.test(title.trim()) ? 'c-brown' : cardColor(title);
     const fmtMin = m => {
       const h = Math.floor(m / 60) % 24, mm = m % 60;
       return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''}${h < 12 ? 'am' : 'pm'}`;
