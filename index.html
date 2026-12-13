@@ -438,8 +438,10 @@
       background: #fff; border: 1px solid var(--line); border-radius: 8px;
       padding: 8px 10px; margin-bottom: 6px; font-size: 13px; line-height: 1.35;
       cursor: grab; user-select: none; -webkit-user-select: none;
-      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
     }
+    .dcard .dt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .dcard .bdate { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+    .dcard .bdate:hover { color: var(--ink); }
     .dcard.selected { box-shadow: 0 0 0 2px var(--ink); }
     .dcard .st { font-size: 10px; font-weight: 600; color: #4E8A5F; text-transform: uppercase; margin-right: 4px; }
     :is(.dcard, .dblock, .bcard, .sw).c-grey { background: #F4F1EC; border-color: #E6E0D6; }
@@ -2268,7 +2270,7 @@
       const cards = dayCards.filter(c => !placed.has(c.id));
       const box = document.getElementById('dayCards');
       box.innerHTML = cards.map(c => `
-        <div class="dcard ${cardColor(c.title, c.tags, c.color)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}${nameHtml(c.title, c.rich)}</div>`).join('');
+        <div class="dcard ${cardColor(c.title, c.tags, c.color)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}"><div class="dt">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}${nameHtml(c.title, c.rich)}</div><button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${fmtCardDate(c.date) || 'No date'}</button></div>`).join('');
       const note = document.getElementById('dayNote');
       note.className = 'day-note' + (notionState === 'error' ? ' error' : '');
       note.innerHTML =
@@ -3761,6 +3763,11 @@
       if (dp && e.key === 'Escape') { e.stopImmediatePropagation(); closeDatePop(); }
     }, true);
 
+    // The cards on the Day and Week tabs show their date; a click changes it in Notion (her ask 2026-12-13).
+    document.getElementById('dayCards').addEventListener('click', (e) => {
+      const dt = e.target.closest('[data-date-of]');
+      if (dt) toggleDatePop(dt);
+    });
     boardEl.addEventListener('click', (e) => {
       const dt = e.target.closest('[data-date-of]');
       if (dt) { toggleDatePop(dt); return; }
