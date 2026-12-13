@@ -2299,16 +2299,17 @@
     function renderDaySide() {
       if (dd && dd.live && dd.kind === 'card' && !dd.onBoard) { sideDirty = true; return; }   // redraws after the drag
       const placed = new Set(dayBlocks.map(b => b.notion_id).filter(Boolean));
-      // Day: Now and Today. Week: Now, Today, Next and Paused cards dated in
-      // the week shown; Now, Today and Next cards with no date show too (her
-      // ask 2026-12-13: a card moved to a later date leaves this week's list).
+      // Day: Now and Today cards dated the day shown. Week: Now, Today, Next
+      // and Paused cards dated in the week shown. Now, Today and Next cards
+      // with no date show too (her asks 2026-12-13: a card moved to a later
+      // date leaves this week's list; the Day list shows only that day).
       // Each column in the Board's order, so moving a card here moves it on
       // the Board too.
       const days = viewDays(), first = days[0], last = days[days.length - 1];
       const inWeek = c => dayOf(c) ? dayOf(c) >= first && dayOf(c) <= last : c.status !== 'Paused';
       const dayCards = (weekMode ? WEEK_COLUMNS : ['Now', 'Today'])
         .flatMap(st => columnOrder(boardCards.filter(c => c.status === st), st))
-        .filter(c => !isDivider(c) && (!weekMode || inWeek(c)));
+        .filter(c => !isDivider(c) && inWeek(c));
       const cards = dayCards.filter(c => !placed.has(c.id));
       const box = document.getElementById('dayCards');
       box.innerHTML = cards.map(c => `
@@ -2322,7 +2323,7 @@
         : cards.length ? (isMobile ? 'Drag a card onto a time, or tap it and then tap a time. To add something else, drag down on an empty spot.'
           : 'Drag a card onto a time. To add something else, drag down on an empty spot.')
         : dayCards.length ? 'Everything is on the timeline.'
-        : weekMode ? 'Nothing in Now, Today, Next or Paused dated this week.' : 'Nothing in Now or Today on your Notion board.';
+        : weekMode ? 'Nothing in Now, Today, Next or Paused dated this week.' : 'Nothing in Now or Today dated this day.';
     }
 
     function renderDay() {
