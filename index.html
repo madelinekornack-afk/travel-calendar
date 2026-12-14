@@ -513,6 +513,11 @@
     .dblock:hover .grip::after, .dblock.dragging .grip::after { opacity: .55; }
     @media (hover: none) { .dblock .grip::after { opacity: .4; } }
     .dblock.short .grip.bottom::after { height: 2px; bottom: 1px; }
+    /* A 15-minute block shows its name on one line (her ask 2026-12-14). */
+    .dblock.short { padding-top: 1px; padding-bottom: 1px; }
+    .dblock.short .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dblock.short .acts { top: 0; bottom: 0; }
+    .dblock.short .acts button { height: auto; }
     .dblock.fixed .grip { height: 10px; }   /* calendar entries do not move, so their edges stay full size */
     .dblock.fixed { cursor: default; color: #fff; border: none; padding-right: 8px; opacity: .92; z-index: 2; }
     .dblock.dragging, .dcard.dragging { opacity: .85; box-shadow: 0 6px 16px rgba(0,0,0,.18); z-index: 50; pointer-events: none; }
@@ -1524,7 +1529,7 @@
       if (VIEWS.includes(calendar)) {
         const wantBoard = calendar === 'board', wantWeek = calendar === 'week';
         if (dayMode && boardMode === wantBoard && weekMode === wantWeek) return;
-        const wasOpen = dayMode, newRange = weekMode !== wantWeek;
+        const wasOpen = dayMode, newRange = weekMode !== wantWeek, fromBoard = boardMode && !wantBoard;
         dayMode = true;
         boardMode = wantBoard;
         weekMode = wantWeek;
@@ -1536,7 +1541,8 @@
           document.body.classList.toggle('week-mode', weekMode);
           selectedCard = null;
           renderDay();
-          if (newRange) { scrollTimeline(); loadDay(); }
+          if (newRange || fromBoard) scrollTimeline();
+          if (newRange) loadDay();
         } else openDayView();
         return;
       }
@@ -2009,21 +2015,22 @@
     let dayBlocks = [];
     let dayTrips = [];
     let selectedCard = null;
-    let pxPerMin = HOUR_PX / 60;
-    // The Week and Day tabs make their hours tall enough that 6am to 8pm
-    // fills the window; later hours are a scroll away (her asks 2026-12-13,
-    // Week first, then Day). Phones keep HOUR_PX.
-    const WEEK_FIT_END = 20 * 60;
-    function sizeHours() {
-      const room = document.getElementById('dayScroll').clientHeight - 20;   // less the top padding and room for the 8pm label
-      pxPerMin = !isMobile && room > 200 ? Math.max(0.5, room / (WEEK_FIT_END - DAY_START)) : HOUR_PX / 60;
-    }
-    // Week and Day open at 6am, so 6am to 8pm is in view.
+    // On the Day and Week tabs an hour is 90px, so a 15-minute block shows its
+    // name; the rest of the day is a scroll away (her ask 2026-12-14, in place
+    // of fitting 6am to 8pm). Phones keep HOUR_PX.
+    const pxPerMin = isMobile ? HOUR_PX / 60 : 1.5;
+    const OPEN_AT = 8 * 60;
+    // Week and Day open at 8am; earlier hours are a scroll up.
     function scrollTimeline() {
       if (isMobile) return;
-      document.getElementById('dayScroll').scrollTop = 0;
+      document.getElementById('dayScroll').scrollTop = (OPEN_AT - DAY_START) * pxPerMin;
     }
-    window.addEventListener('resize', () => { if (dayMode && !boardMode && !dd) renderDay(); });
+    // While a block or card drags near the top or bottom, the hours scroll.
+    function timelineEdgeScroll(y) {
+      const sc = document.getElementById('dayScroll'), r = sc.getBoundingClientRect();
+      if (y < r.top + 30) sc.scrollTop -= 12;
+      else if (y > r.bottom - 30) sc.scrollTop += 12;
+    }
 
     // Card colors copy the color rules of "View I use" in her Notion app, in
     // the same order: the first match wins (read from the app 2026-12-08).
@@ -2358,7 +2365,6 @@
           }).join('')
         : badges(entries.get(dayDate).allDay);
 
-      sizeHours();
       const tl = document.getElementById('dayTimeline');
       let html = '';
       for (let m = DAY_START; m < DAY_END; m += 30) {
@@ -4093,6 +4099,7 @@
         if (!dd.touch && dist > 5) dayDragStart();
         if (!dd || !dd.live) return;
       }
+      if (dd.kind !== 'card' || overTimeline(e.clientX, e.clientY)) timelineEdgeScroll(e.clientY);
       if (dd.kind === 'create') {
         const [s, e2] = drawRange(dd, e.clientY);
         dd.el.style.top = (s - DAY_START) * pxPerMin + 'px';
