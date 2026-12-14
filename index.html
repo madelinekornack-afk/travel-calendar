@@ -495,6 +495,8 @@
     .dblock .t { font-weight: 500; }
     .dblock .when { color: var(--ink-soft); font-size: 11px; }
     .dblock.done { opacity: .5; }
+    /* A block tied to a card on the Board has a darker stripe down its left edge (her pick 2026-12-14). */
+    .dblock.linked { border-left: 4px solid rgba(46,42,38,.28); padding-left: 5px; }
     .dblock.done .t { text-decoration: line-through; }
     .dblock .acts { position: absolute; top: 2px; right: 4px; display: flex; gap: 2px; }
     .dblock .acts button { border: none; background: rgba(255,255,255,.7); border-radius: 4px; width: 22px; height: 20px; cursor: pointer; font-size: 12px; color: var(--ink-soft); }
@@ -2399,7 +2401,7 @@
           const b = i.block;
           const h = (b.end_min - b.start_min) * pxPerMin - 2, short = h < 24;
           col += `
-            <div class="dblock ${b.color || ''} ${b.done ? 'done' : ''} ${short ? 'short' : ''}" data-block="${b.id}" style="${pos(i)};height:${h}px" title="${escapeHtml(b.title)}">
+            <div class="dblock ${b.color || ''} ${b.done ? 'done' : ''} ${short ? 'short' : ''} ${b.notion_id ? 'linked' : ''}" data-block="${b.id}" style="${pos(i)};height:${h}px" title="${escapeHtml(b.title)}">
               <div class="t">${nameHtml(b.title)}</div>
               ${h > 30 ? `<div class="when">${fmtMin(b.start_min)}–${fmtMin(b.end_min)}</div>` : ''}
               <div class="acts">
@@ -3961,13 +3963,10 @@
         const b = dayBlocks.find(x => x.id === blockEl.dataset.block);
         if (!b) return;
         if (btn.dataset.act === 'remove') removeBlock(b);
-        else {
-          updateBlock(b, { done: !b.done });
-          if (b.notion_id) {
-            notionSync({ action: b.done ? 'done' : 'undone', id: b.notion_id });
-            setLocalStatus(b.notion_id, b.done ? 'Done' : 'Today');
-          }
-        }
+        // ✓ fades the block only. A card stays in its column on the Board (her
+        // ask 2026-12-14: a card like Invoice comes back next week, so she
+        // moves it herself); dragging a card to Done still fades its blocks.
+        else updateBlock(b, { done: !b.done });
         return;
       }
       // Tap a card, then tap a time.
