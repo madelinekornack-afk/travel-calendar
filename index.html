@@ -2050,7 +2050,9 @@
                          ['orange', 'c-orange'], ['red', 'c-red'], ['purple', 'c-shop'], ['pink', 'c-wed'],
                          ['brown', 'c-brown'], ['slate', 'c-slate'], ['grey', 'c-grey']];
     const pickedClass = name => (PICK_COLORS.find(([n]) => n === name) || [])[1] || '';
-    const boardColor = c => pickedClass(c.color) || (COLOR_RULES.find(([test]) => test(c)) || [, ''])[1];
+    // A Paused card is always grey, whatever color was picked (her ask
+    // 2026-12-13); its pick shows again when it leaves Paused.
+    const boardColor = c => c.status === 'Paused' ? 'c-grey' : pickedClass(c.color) || (COLOR_RULES.find(([test]) => test(c)) || [, ''])[1];
     const cardColor = (title, tags = [], color) => boardColor({ title, tags, color });
     const ownColor = title => /^workout\b/i.test(title.trim()) ? 'c-shop' : /^work\b/i.test(title.trim()) ? 'c-brown' : cardColor(title);
     const fmtMin = m => {
@@ -2313,7 +2315,7 @@
       const cards = dayCards.filter(c => !placed.has(c.id));
       const box = document.getElementById('dayCards');
       box.innerHTML = cards.map(c => `
-        <div class="dcard ${cardColor(c.title, c.tags, c.color)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}"><div class="dt">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}<span class="dn">${nameHtml(c.title, c.rich)}</span></div><button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${fmtCardDate(c.date) || 'No date'}</button><button type="button" class="bx" data-del="${c.id}" title="Delete card">×</button></div>`).join('');
+        <div class="dcard ${boardColor(c)} ${selectedCard === c.id ? 'selected' : ''}" data-card="${c.id}" title="${escapeHtml(c.title)}"><div class="dt">${c.status === 'Now' ? '<span class="st">Now</span>' : ''}<span class="dn">${nameHtml(c.title, c.rich)}</span></div><button type="button" class="bdate" data-date-of="${c.id}" title="Change the date">${fmtCardDate(c.date) || 'No date'}</button><button type="button" class="bx" data-del="${c.id}" title="Delete card">×</button></div>`).join('');
       const note = document.getElementById('dayNote');
       note.className = 'day-note' + (notionState === 'error' ? ' error' : '');
       note.innerHTML =
