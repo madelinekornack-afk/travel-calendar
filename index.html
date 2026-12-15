@@ -2474,7 +2474,7 @@
               <div class="t">${nameHtml(b.title)}</div>
               ${h > 30 ? `<div class="when">${fmtMin(b.start_min)}–${fmtMin(b.end_min)}</div>` : ''}
               <div class="acts">
-                <button data-act="done" title="${b.done ? 'Not done' : 'Done'}">✓</button>
+                <button data-act="done" title="${b.done ? 'Show it again' : 'Fade this block'}">✓</button>
                 <button data-act="remove" title="Take off the timeline">×</button>
               </div>
               ${short ? '' : '<div class="grip top"></div>'}
@@ -4425,7 +4425,8 @@
         : `<input class="pop-name" type="text" aria-label="Name" value="${escapeHtml(card ? card.title : b.title)}">`)
         + `<div class="pop-colors">${colorChoices(current, card ? 'Auto' : 'None')}</div>`
         + (b.list ? '' : '<button type="button" class="pop-dup" data-dup title="Add a copy right after it, on the calendar only">Duplicate</button>')
-        + (!b.list && canAddToBoard(b) ? '<button type="button" class="pop-dup" data-to-board title="Make it a card on the Board too">Add to Board</button>' : '');
+        + (!b.list && canAddToBoard(b) ? '<button type="button" class="pop-dup" data-to-board title="Make it a card on the Board too">Add to Board</button>' : '')
+        + (!b.list && card && card.status !== 'Done' ? '<button type="button" class="pop-dup" data-card-done title="Move the card to Done on the Board, and fade the block">Done on Board</button>' : '');
       colorPop.hidden = false;
       const w = colorPop.offsetWidth, h = colorPop.offsetHeight;
       colorPop.style.left = Math.min(Math.max(8, x - w / 2), innerWidth - w - 8) + 'px';
@@ -4473,6 +4474,14 @@
         closeColorPop(true);   // keeps a name typed first
         const cur = dayBlocks.find(x => x.id === b.id) || b;
         duplicateBlock(cur, cur.day, cur.end_min);   // right after it
+        return;
+      }
+      // The ✓ on a block only fades it, since a card can take several blocks;
+      // this finishes the card too (her ask 2026-12-14). Its toast has Undo.
+      if (e.target.closest('[data-card-done]') && colorFor && !colorFor.list) {
+        const id = colorFor.notion_id;
+        closeColorPop(true);
+        moveCard(id, 'Done');
         return;
       }
       if (e.target.closest('[data-to-board]') && colorFor && !colorFor.list) {
