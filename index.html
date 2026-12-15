@@ -431,6 +431,7 @@
     .day-view { flex: 1; min-height: 0; display: flex; gap: 20px; padding: 0 28px 12px; }
     .day-view[hidden] { display: none; }
     .day-side { width: 280px; flex-shrink: 0; overflow-y: auto; padding-bottom: 20px; }
+    .day-side.drop-into { outline: 2px dashed var(--ink-soft); outline-offset: -2px; border-radius: 10px; background: rgba(0, 0, 0, .025); }
     .day-side-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; margin: 4px 0 8px; }
     .day-side-head button { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 13px; }
     .day-side-head button:hover { color: var(--ink); }
@@ -2389,7 +2390,7 @@
         : notionState === 'no_token' || notionState === 'expired' ? notionKeyNote()
         : notionState === 'error' ? (boardAt ? `Notion is not answering. Showing cards from ${fmtClock(boardAt)}.` : 'Could not read Notion. Try ↻ Refresh.')
         : cards.length ? (isMobile ? 'Drag a card onto a time, or tap it and then tap a time. To add something else, drag down on an empty spot.'
-          : 'Drag a card onto a time. To add something else, drag down on an empty spot.')
+          : 'Drag a card onto a time, or a block back here. To add something else, drag down on an empty spot.')
         : dayCards.length ? 'Everything is on the timeline.'
         : weekMode ? 'Nothing in Now, Today, Next or Paused dated this week.' : 'Nothing in Now or Today dated this day.';
     }
@@ -2622,23 +2623,54 @@
     const canAddToBoard = b => !b.notion_id && !isTmp(b.id) && notionState === 'ok' && b.day >= toLocalDateStr(new Date());
     async function addBlockToBoard(b) {
       if (!canAddToBoard(b) || !notionReady()) return;
-      const status = b.day === toLocalDateStr(new Date()) ? 'Today' : 'Next', title = b.title;
+      const status = b.day === toLocalDateStr(new Date()) ? 'Today' : 'Next';
+      const card = await cardFromBlock(b, status, b.day);
+      if (!card) return;
+      updateBlock(dayBlocks.find(x => x.id === b.id) || b, { notion_id: card.id });   // the list may have reloaded meanwhile
+      showMessage(`Added to the Board, in ${status}.`, 'success');
+    }
+    // A Notion card made from a block she added: its name, `day`, `status`,
+    // and the color she picked. Returns the card, or null if Notion said no.
+    async function cardFromBlock(b, status, day) {
+      const title = b.title;
       const pick = (PICK_COLORS.find(([, cls]) => cls === b.color) || [])[0];
       const color = pick && pickedClass(pick) !== cardColor(title) ? pick : undefined;   // the rules already give it this color
-      const temp = { id: 'tmp-' + Date.now(), title, status, date: b.day, tags: [], color };
+      const temp = { id: 'tmp-' + Date.now(), title, status, date: day, tags: [], color };
       boardCards.push(temp);
       sortByDate();
       redrawCards();
       const r = await boardWrite({ action: 'create', status, title }, 'add it to the Board',
         () => { boardCards = boardCards.filter(x => x !== temp); redrawCards(); });
-      if (!r || !r.card) return;
-      Object.assign(temp, r.card, { date: b.day, color });
+      if (!r || !r.card) return null;
+      Object.assign(temp, r.card, { date: day, color });
       redrawCards();
-      const cur = dayBlocks.find(x => x.id === b.id) || b;   // the list may have reloaded meanwhile
-      updateBlock(cur, { notion_id: temp.id });
-      await boardWrite({ action: 'schedule', id: temp.id, day: b.day }, 'date it');
-      if (color) await boardWrite({ action: 'color', id: temp.id, color }, 'set its color');
-      showMessage(`Added to the Board, in ${status}.`, 'success');
+      boardWrite({ action: 'schedule', id: temp.id, day }, 'date it')
+        .then(() => color && boardWrite({ action: 'color', id: temp.id, color }, 'set its color'));
+      return temp;
+    }
+
+    // Drag a block off the timeline onto the To do list (her ask 2026-12-14,
+    // "kind of like a backlog"): it leaves the calendar and waits in the
+    // list. A card's block gives its card back to the list on the same day;
+    // a card in a column the list does not show (Next on the Day tab,
+    // Backlog, Done) goes to Today. A block she added becomes a card on its
+    // day, or today if that day has passed: in Today, or Next for a later
+    // day on the Week tab. With Notion off, a block she added stays put.
+    async function blockToList(b) {
+      const today = toLocalDateStr(new Date()), listed = weekMode ? WEEK_COLUMNS : ['Now', 'Today'];
+      if (b.notion_id) {
+        const c = boardCards.find(x => x.id === b.notion_id);
+        removeBlock(b);
+        if (c && !listed.includes(c.status)) moveCard(c.id, 'Today');
+        return;
+      }
+      if (!notionReady()) { renderDay(); return; }
+      const day = b.day > today ? b.day : today;
+      dayBlocks = dayBlocks.filter(x => x !== b);
+      renderDay();
+      const card = await cardFromBlock(b, weekMode && day > today ? 'Next' : 'Today', day);
+      if (!card) { dayBlocks.push(b); renderDay(); return; }
+      writeBlock(db => db.from('day_blocks').delete().eq('id', b.id).select(), 'take it off the calendar');
     }
 
     window.addOwnBlock = async () => {
@@ -3950,6 +3982,12 @@
       const r = dayCardsEl.getBoundingClientRect();
       return x >= r.left && x <= r.right && y >= r.top - 24 && y <= r.bottom + 24;
     }
+    // A block dragged off the timeline drops anywhere on the To do panel.
+    const daySideEl = document.querySelector('.day-side');
+    function overDaySide(x, y) {
+      const r = daySideEl.getBoundingClientRect();
+      return !boardMode && r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    }
     function sideSlot(d, y, mark) {
       dayCardsEl.querySelectorAll('.sdrop').forEach(n => n.remove());
       const all = [...dayCardsEl.querySelectorAll('.dcard[data-card]')], els = all.filter(el => el !== d.el);
@@ -4145,6 +4183,7 @@
       document.querySelectorAll('.day-drop-line').forEach(n => n.remove());
       markColumn(null);
       document.querySelectorAll('#board .bdrop, #dayCards .sdrop').forEach(n => n.remove());
+      daySideEl.classList.remove('drop-into');
       if (dd.live) { afterDrag = true; setTimeout(() => { afterDrag = false; }, 0); }
       dd = null;
       if (boardDirty) { boardDirty = false; renderBoard(); }
@@ -4218,7 +4257,9 @@
           const dx = Math.max(cr.left + 4 - dd.r0.left, Math.min(cr.right - 4 - dd.r0.right, e.clientX - dd.x));
           dd.el.style.transform = `translateX(${dx}px)`;
         } else dd.el.style.transform = '';
-        dd.el.style.opacity = overTimeline(e.clientX, e.clientY) ? '' : '.35';
+        const onTimeline = overTimeline(e.clientX, e.clientY);
+        dd.el.style.opacity = onTimeline ? '' : '.35';
+        daySideEl.classList.toggle('drop-into', !dd.copy && !onTimeline && overDaySide(e.clientX, e.clientY));
       } else {
         const [s2, e2] = resizeRange(dd, e.clientY);
         dd.el.style.top = (s2 - DAY_START) * pxPerMin + 'px';
@@ -4278,6 +4319,7 @@
       const col = onBoard && !over ? columnAt(e.clientX, e.clientY) : null;
       const slot = onBoard && col ? showDropSlot(col, e.clientY) : null;
       const listSlot = d.kind === 'card' && !onBoard && !boardMode && !over && overSideList(e.clientX, e.clientY) ? sideSlot(d, e.clientY, false) : null;
+      const toList = d.kind === 'move' && !d.copy && !over && overDaySide(e.clientX, e.clientY);
       dayDragEnd();
       if (d.kind === 'card') {
         if (over) placeCard(d.cardId, m, timelineDayAt(e.clientX));
@@ -4291,6 +4333,7 @@
         const len = d.block.end_min - d.block.start_min;
         const start = clampStart(snap(m - d.grabMin), len), day = timelineDayAt(e.clientX);
         if (d.copy) { if (over) duplicateBlock(d.block, day, start); else renderDay(); return; }
+        if (toList) { blockToList(d.block); return; }
         if (!over) { removeBlock(d.block); return; }
         const change = day !== d.block.day ? { day, start_min: start, end_min: start + len }
           : start !== d.block.start_min ? { start_min: start, end_min: start + len } : {};
