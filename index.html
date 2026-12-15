@@ -2244,11 +2244,15 @@
         db.from('day_blocks').select('*').gte('day', first).lte('day', last).order('start_min'),
         db.from('trips').select('*').lte('start_date', last + 'T23:59:59').gte('end_date', first),
       ]);
-      const seeded = b.error ? [] : await seedWorkouts(db, days.filter(d => d >= toLocalDateStr(new Date())), b.data || []);
+      let blocks = b.data || [];
+      if (!b.error) {
+        blocks = [...blocks, ...await seedWorkouts(db, days.filter(d => d >= toLocalDateStr(new Date())), blocks)];
+        if (!t.error) blocks = await seedWalks(db, days, blocks, t.data || []);
+      }
       if (seq !== loadSeq) return;   // a newer day or week was asked for meanwhile
       if (b.error) console.error(b.error);
       if (t.error) console.error(t.error);
-      dayBlocks = [...(b.data || []), ...seeded];
+      dayBlocks = blocks;
       dayTrips = (t.data || []).filter(x => !CYCLE_KEYS.includes(x.created_by));
       renderDay();
       if (notionState === 'ok') syncBlockNames();
@@ -2272,6 +2276,58 @@
         .select();
       if (res.error) { console.error('Workouts:', res.error); return []; }
       return res.data || [];
+    }
+
+    // A 30-minute Walk at 4pm every day, except a day with an appointment or
+    // travel (trip, flight or hotel) on the Calendar (her ask 2026-12-14).
+    // Today gets one only before 4pm. walk_seeds remembers each day that got
+    // a walk and which block it is, so a walk she moves, renames or removes
+    // stays as she left it. A walk still untouched goes away if an
+    // appointment or travel lands on its day later, and comes back if that
+    // entry is removed. Takes the loaded blocks, returns them updated.
+    const WALK = { title: 'Walk', start_min: 16 * 60, end_min: 16 * 60 + 30 };
+    const WALK_SKIP_KEYS = ['appt', 'trip', 'flight', 'hotel'];
+    async function seedWalks(db, days, blocks, trips) {
+      const now = new Date(), today = toLocalDateStr(now);
+      const open = days.filter(d => d > today || (d === today && now.getHours() * 60 + now.getMinutes() < WALK.start_min));
+      if (!open.length) return blocks;
+      const busy = day => trips.some(t => WALK_SKIP_KEYS.includes(t.created_by)
+        && t.start_date.slice(0, 10) <= day && day <= t.end_date.slice(0, 10));
+      const { data: seeds, error } = await db.from('walk_seeds').select('day, block_id').in('day', open);
+      if (error) { console.error('Walks:', error); return blocks; }
+
+      const untouched = s => blocks.some(b => b.id === s.block_id && b.title === WALK.title
+        && b.start_min === WALK.start_min && b.end_min === WALK.end_min && !b.done);
+      const stale = seeds.filter(s => busy(s.day) && untouched(s));
+      if (stale.length) {
+        const ids = stale.map(s => s.block_id);
+        const del = await db.from('day_blocks').delete().in('id', ids);
+        if (del.error) console.error('Walks:', del.error);
+        else {
+          const undo = await db.from('walk_seeds').delete().in('day', stale.map(s => s.day));
+          if (undo.error) console.error('Walks:', undo.error);
+          blocks = blocks.filter(b => !ids.includes(b.id));
+        }
+      }
+
+      const want = open.filter(d => !busy(d) && !seeds.some(s => s.day === d));
+      if (!want.length) return blocks;
+      const claim = await db.from('walk_seeds')
+        .upsert(want.map(day => ({ day })), { onConflict: 'day', ignoreDuplicates: true }).select();
+      if (claim.error) { console.error('Walks:', claim.error); return blocks; }
+      const fresh = (claim.data || []).map(r => r.day)
+        .filter(day => !blocks.some(b => b.day === day && /\bwalk/i.test(b.title || '')));
+      if (!fresh.length) return blocks;
+      const res = await db.from('day_blocks')
+        .insert(fresh.map(day => ({ day, title: WALK.title, color: ownColor(WALK.title), start_min: WALK.start_min, end_min: WALK.end_min })))
+        .select();
+      if (res.error) {
+        console.error('Walks:', res.error);
+        await db.from('walk_seeds').delete().in('day', fresh);   // try again on the next load
+        return blocks;
+      }
+      await Promise.all((res.data || []).map(w => db.from('walk_seeds').update({ block_id: w.id }).eq('day', w.day)));
+      return [...blocks, ...(res.data || [])];
     }
 
     function shiftDay(n) {
