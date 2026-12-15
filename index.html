@@ -631,9 +631,10 @@
     .ck.on { background: var(--ink-soft); border-color: var(--ink-soft); }
     .ck.on::after { content: '✓'; }
     /* The add box is a rich line, so Cmd+B works while naming a card. */
-    .badd { width: 100%; border: 1px solid var(--muted); border-radius: 8px; padding: 7px 9px; font-size: 13px; line-height: 1.35; font-family: inherit;
+    .badd, .badd-side { width: 100%; box-sizing: border-box; border: 1px solid var(--muted); border-radius: 8px; padding: 7px 9px; font-size: 13px; line-height: 1.35; font-family: inherit;
       background: #fff; color: var(--ink); outline: none; margin-bottom: 6px; cursor: text; white-space: pre-wrap; word-break: break-word; }
-    .badd:empty::before { content: attr(data-placeholder); color: var(--muted); }
+    .badd-side[hidden] { display: none; }
+    .badd:empty::before, .badd-side:empty::before { content: attr(data-placeholder); color: var(--muted); }
     /* Card panel: rename, move, and edit the checklist. */
     .card-panel { max-width: 460px; max-height: 86vh; overflow-y: auto; }
     /* Panel lines wrap and grow with their text, so a long name shows in full. */
@@ -950,7 +951,8 @@
         </div>
         <div class="day-side-head"><span>To do · from Notion</span><button onclick="refreshNotion()" title="Reload from Notion">↻ Refresh</button></div>
         <div id="dayCards"></div>
-        <button class="day-add" onclick="addOwnBlock()">+ Add something</button>
+        <div class="badd-side" id="sideAdd" contenteditable="true" role="textbox" aria-label="New card name" data-placeholder="Name, then Enter" enterkeyhint="done" hidden></div>
+        <button class="day-add" id="sideAddBtn" onclick="openSideAdd()">+ Add a card</button>
         <div class="day-note" id="dayNote"></div>
       </div>
       <div class="day-main">
@@ -2389,8 +2391,8 @@
         notionState === 'loading' ? 'Loading Notion…'
         : notionState === 'no_token' || notionState === 'expired' ? notionKeyNote()
         : notionState === 'error' ? (boardAt ? `Notion is not answering. Showing cards from ${fmtClock(boardAt)}.` : 'Could not read Notion. Try ↻ Refresh.')
-        : cards.length ? (isMobile ? 'Drag a card onto a time, or tap it and then tap a time. To add something else, drag down on an empty spot.'
-          : 'Drag a card onto a time, or a block back here. To add something else, drag down on an empty spot.')
+        : cards.length ? (isMobile ? 'Drag a card onto a time, or tap it and then tap a time. For something on the calendar only, drag down on an empty spot.'
+          : 'Drag a card onto a time, or a block back here. For something on the calendar only, drag down on an empty spot.')
         : dayCards.length ? 'Everything is on the timeline.'
         : weekMode ? 'Nothing in Now, Today, Next or Paused dated this week.' : 'Nothing in Now or Today dated this day.';
     }
@@ -2673,21 +2675,6 @@
       writeBlock(db => db.from('day_blocks').delete().eq('id', b.id).select(), 'take it off the calendar');
     }
 
-    window.addOwnBlock = async () => {
-      const title = (prompt('What do you want to block out?') || '').trim();
-      if (!title) return;
-      const now = new Date(), today = toLocalDateStr(now), days = viewDays();
-      const day = days.includes(today) ? today : days[0];
-      const base = day === today ? now.getHours() * 60 + now.getMinutes() + 15 : 9 * 60;
-      const start = clampStart(snap(base), 60);
-      const row = { day, title, color: ownColor(title), start_min: start, end_min: start + 60 };
-      const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
-      dayBlocks.push(temp);
-      renderDay();
-      const data = await writeBlock(db => db.from('day_blocks').insert(row).select(), 'add it');
-      if (data) { Object.assign(temp, data[0]); renderDay(); }
-    };
-
     // ===== Board tab =====
     // Columns in the order of her Notion board. Done is a column there too,
     // with every finished card (the Notion view has no filter).
@@ -2892,20 +2879,19 @@
     // A new card is dated today (her default); she changes it in the panel.
     // Bold typed in the add box (`rich`) goes to Notion right after the card
     // is made.
-    async function createCard(status, title, rich = null) {
+    async function createCard(status, title, rich = null, day = toLocalDateStr(new Date())) {
       if (!notionReady()) return;
-      const today = toLocalDateStr(new Date());
-      const temp = { id: 'tmp-' + Date.now(), title, rich: rich || undefined, status, date: today, tags: [] };
+      const temp = { id: 'tmp-' + Date.now(), title, rich: rich || undefined, status, date: day, tags: [] };
       boardCards.push(temp);
       sortByDate();
-      renderBoard();
+      redrawCards();
       const r = await boardWrite({ action: 'create', status, title }, 'add it',
-        () => { boardCards = boardCards.filter(x => x !== temp); renderBoard(); });
+        () => { boardCards = boardCards.filter(x => x !== temp); redrawCards(); });
       if (!r || !r.card) return;
-      Object.assign(temp, r.card, { date: today, rich: rich || undefined });
+      Object.assign(temp, r.card, { date: day, rich: rich || undefined });
       redrawCards();
       if (rich) await boardWrite({ action: 'rename', id: temp.id, title, rich }, 'bold the name');
-      await boardWrite({ action: 'schedule', id: temp.id, day: today }, 'date it');
+      await boardWrite({ action: 'schedule', id: temp.id, day }, 'date it');
     }
 
     // The date row in the card panel: Today, Tomorrow, or any day from a calendar.
@@ -2924,14 +2910,25 @@
         </div>`;
     }
 
+    // A Now or Today card given a date after this week goes to Next (her
+    // note 2026-12-14: it left the To do list but stayed in Today on the
+    // Board). A toast says so, with Undo.
+    const afterThisWeek = day => day > weekOf(toLocalDateStr(new Date()))[6];
     async function setCardDate(id, day) {
       const c = boardCards.find(x => x.id === id);
       if (!c || isTmp(id) || !/^\d{4}-\d{2}-\d{2}$/.test(day || '') || dayOf(c) === day || !notionReady()) return;
-      const old = c.date;
-      c.date = day;
-      sortByDate();
-      redrawCards();
-      await boardWrite({ action: 'schedule', id, day }, 'change the date', () => { c.date = old; sortByDate(); redrawCards(); });
+      const old = c.date, from = c.status, toNext = isOpenStatus(from) && afterThisWeek(day);
+      const put = (date, status) => { c.date = date; c.status = status; sortByDate(); redrawCards(); };
+      put(day, toNext ? 'Next' : from);
+      const r = await boardWrite({ action: 'schedule', id, day, ...(toNext ? { status: 'Next' } : {}) }, 'change the date', () => put(old, from));
+      if (r && toNext) showToast(`${shortTitle(c.title)} is now ${fmtCardDate(day)}, in Next`, old && (() => {
+        const cur = boardCards.find(x => x.id === id);   // the board may have reloaded meanwhile
+        if (!cur) return;
+        cur.date = old; cur.status = from;
+        sortByDate();
+        redrawCards();
+        boardWrite({ action: 'schedule', id, day: old.slice(0, 10), status: from }, 'change the date back');
+      }));
     }
 
     async function renameCard(id, line) {
@@ -3908,6 +3905,51 @@
       const input = boardEl.querySelector('.badd');
       if (input) { input.focus(); input.scrollIntoView({ block: 'nearest' }); }
     }
+    // + Add a card under the To do list (her ask 2026-12-14): the card shows
+    // in the list and in Today on the Board. It is dated the day shown, or
+    // today on a week that holds today (and on a day or week gone by). On a
+    // later week it goes to Next, as any card dated after this week does.
+    const sideAddEl = document.getElementById('sideAdd'), sideAddBtn = document.getElementById('sideAddBtn');
+    window.openSideAdd = () => {
+      if (!notionReady()) return;
+      sideAddEl.hidden = false;
+      sideAddBtn.hidden = true;
+      sideAddEl.focus();
+    };
+    function saveSideAdd() {
+      const v = readLine(sideAddEl);
+      sideAddEl.innerHTML = '';
+      if (!v.text) return;
+      const today = toLocalDateStr(new Date()), days = viewDays();
+      const day = days.includes(today) || days[0] < today ? today : days[0];
+      createCard(weekMode && afterThisWeek(day) ? 'Next' : 'Today', v.text, v.rich, day);
+      if (!days.includes(day)) showToast('Added to today.');
+    }
+    function closeSideAdd() {
+      sideAddEl.innerHTML = '';
+      sideAddEl.hidden = true;
+      sideAddBtn.hidden = false;
+    }
+    sideAddEl.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && /^[biu]$/i.test(e.key)) {
+        e.preventDefault();
+        if (e.key.toLowerCase() === 'b') document.execCommand('bold');
+      } else if (e.key === 'Enter') { e.preventDefault(); saveSideAdd(); }   // stays open for the next one
+      else if (e.key === 'Escape') closeSideAdd();
+    });
+    sideAddEl.addEventListener('input', () => { if (!sideAddEl.textContent) sideAddEl.innerHTML = ''; });
+    sideAddEl.addEventListener('paste', (e) => {
+      e.preventDefault();
+      document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' '));
+    });
+    // Leaving the box adds what was typed, as on the Board.
+    sideAddEl.addEventListener('blur', () => {
+      if (sideAddEl.hidden || !document.hasFocus()) return;   // closed with Esc, or only the window lost focus
+      saveSideAdd();
+      closeSideAdd();
+    });
+
     // ----- A small calendar for a card's date: click the date on a card, or
     // the calendar icon in the card panel. The page draws it itself: picks
     // in the browser's own date popup did not save from the board (2026-12-08).
