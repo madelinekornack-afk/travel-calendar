@@ -496,7 +496,7 @@
       border-radius: 6px; padding: 3px 54px 3px 8px; font-size: 12px; line-height: 1.3; overflow: hidden;
       cursor: grab; user-select: none; -webkit-user-select: none; z-index: 3;
     }
-    .dblock.inside { background: var(--paper); border-color: #C9B196; z-index: 4; }   /* a meeting inside Work */
+    .dblock.inside { background: #DDCBB4; border-color: #BFA587; z-index: 4; }   /* a meeting inside Work: Work's brown, a little darker (her pick 2026-12-15) */
     body.week-mode .dblock.inside { padding: 2px 3px 2px 5px; font-size: 11px; line-height: 1.2; }   /* a Week column is narrow: the name only */
     body.week-mode .dblock.inside .when { display: none; }
     .dblock .t { font-weight: 500; }
@@ -538,7 +538,7 @@
     /* Each day is a column of the timeline: one on the Day tab, seven on the Week tab. */
     .day-col { position: absolute; top: 0; bottom: 0; }
     .day-col + .day-col { border-left: 1px solid var(--line); }
-    body.week-mode .day-allday { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; align-items: start; }
+    body.week-mode .day-allday { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; align-items: start; }
     .wk-head { display: flex; flex-direction: column; gap: 3px; padding: 0 4px; min-width: 0; }
     .wk-day { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
     .wk-head .trip-badge { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -875,7 +875,7 @@
       .day-side { width: auto; overflow: visible; padding-bottom: 12px; }
       .day-scroll { overflow: visible; }
       body.week-mode .day-main { overflow-x: auto; }
-      body.week-mode .day-allday, body.week-mode .day-scroll { min-width: 840px; }
+      body.week-mode .day-allday, body.week-mode .day-scroll { min-width: 600px; }
       body.day-mode .mobile-weekday-bar { display: none !important; }
       .day-phone-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
       .day-phone-nav strong { font-family: var(--serif); font-size: 20px; font-weight: 500; }
@@ -928,9 +928,9 @@
       <div class="header-right">
         <span class="couple">Maddy</span>
         <div class="nav-buttons">
-          <button onclick="previousMonth()" aria-label="Previous week">←</button>
+          <button onclick="previousMonth()" aria-label="Earlier">←</button>
           <button onclick="currentMonth()">Today</button>
-          <button onclick="nextMonth()" aria-label="Next week">→</button>
+          <button onclick="nextMonth()" aria-label="Later">→</button>
         </div>
       </div>
     </div>
@@ -1082,7 +1082,7 @@
     // ('personal' or 'maxinomics') and Day plans one date across both.
     // The Board tab is the Day view with the whole Notion board in place of
     // the Now + Today list, so boardMode always comes with dayMode. The Week
-    // tab is the Day view with seven days side by side (weekMode).
+    // tab is the Day view with five days side by side (weekMode).
     const CALENDARS = ['personal', 'maxinomics'];
     const VIEWS = ['day', 'board', 'week'];
     const TAB_STORAGE = 'calendarTab';
@@ -1623,13 +1623,13 @@
     mobileQuery.addEventListener('change', () => location.reload());
 
     window.previousMonth = () => {
-      if (dayMode) { shiftDay(weekMode ? -7 : -1); return; }
+      if (dayMode) { shiftDay(weekMode ? -WEEK_DAYS : -1); return; }
       currentDate.setDate(currentDate.getDate() - 7);
       renderCalendar();
     };
 
     window.nextMonth = () => {
-      if (dayMode) { shiftDay(weekMode ? 7 : 1); return; }
+      if (dayMode) { shiftDay(weekMode ? WEEK_DAYS : 1); return; }
       currentDate.setDate(currentDate.getDate() + 7);
       renderCalendar();
     };
@@ -2070,14 +2070,11 @@
     // the card's date in Notion to that day, and ✓ marks the card Done there.
     const DAY_START = 6 * 60, DAY_END = 24 * 60, HOUR_PX = 56, SNAP = 15, DEFAULT_LEN = 30;
     let dayDate = toLocalDateStr(new Date());
-    // The Week tab shows the seven days from WEEK_START_DAY (0 = Sunday,
-    // 1 = Monday) that hold dayDate.
-    const WEEK_START_DAY = 0;
-    function weekOf(day) {
-      const back = (new Date(day + 'T12:00').getDay() - WEEK_START_DAY + 7) % 7;
-      return Array.from({ length: 7 }, (_, i) => shiftDate(day, i - back));
-    }
-    const viewDays = () => weekMode ? weekOf(dayDate) : [dayDate];
+    // The Week tab shows five days from dayDate, which opens on today (her ask
+    // 2026-12-15: days gone by are not needed, and five are wider than seven).
+    const WEEK_DAYS = 5;
+    const daysFrom = day => Array.from({ length: WEEK_DAYS }, (_, i) => shiftDate(day, i));
+    const viewDays = () => weekMode ? daysFrom(dayDate) : [dayDate];
     let notionState = 'loading';
     let dayBlocks = [];
     let dayTrips = [];
@@ -2424,12 +2421,15 @@
       if (dd && dd.live && dd.kind === 'card' && !dd.onBoard) { sideDirty = true; return; }   // redraws after the drag
       const placed = new Set(dayBlocks.filter(holds).map(b => b.notion_id));
       // Day: Now and Today cards dated the day shown. Week: Now, Today, Next
-      // and Paused cards dated in the week shown. Now, Today and Next cards
+      // and Paused cards dated in the days shown. Now, Today and Next cards
       // with no date show too (her asks 2026-12-13: a card moved to a later
-      // date leaves this week's list; the Day list shows only that day).
+      // date leaves this list; the Day list shows only that day). While Week
+      // starts today, unfinished cards from earlier days stay in the list, as
+      // those days are no longer on screen.
       // Each column in the Board's order, so moving a card here moves it on
       // the Board too.
-      const days = viewDays(), first = days[0], last = days[days.length - 1];
+      const days = viewDays(), last = days[days.length - 1];
+      const first = weekMode && days[0] === toLocalDateStr(new Date()) ? '' : days[0];
       const inWeek = c => dayOf(c) ? dayOf(c) >= first && dayOf(c) <= last : c.status !== 'Paused';
       const dayCards = (weekMode ? WEEK_COLUMNS : ['Now', 'Today'])
         .flatMap(st => columnOrder(boardCards.filter(c => c.status === st), st))
@@ -2447,7 +2447,7 @@
         : cards.length ? (isMobile ? 'Drag a card onto a time, or tap it and then tap a time. For something on the calendar only, drag down on an empty spot.'
           : 'Drag a card onto a time, or a block back here. Hold Option or Command to keep the card here too. For something on the calendar only, drag down on an empty spot.')
         : dayCards.length ? 'Everything is on the timeline.'
-        : weekMode ? 'Nothing in Now, Today, Next or Paused dated this week.' : 'Nothing in Now or Today dated this day.';
+        : weekMode ? 'Nothing in Now, Today, Next or Paused dated in these days.' : 'Nothing in Now or Today dated this day.';
     }
 
     function renderDay() {
@@ -3051,14 +3051,14 @@
         </div>`;
     }
 
-    // A Now or Today card given a date after this week goes to Next (her
-    // note 2026-12-14: it left the To do list but stayed in Today on the
-    // Board). A toast says so, with Undo.
-    const afterThisWeek = day => day > weekOf(toLocalDateStr(new Date()))[6];
+    // A Now or Today card given a date past the five days from today goes to
+    // Next (her note 2026-12-14: it left the Week tab's To do list but stayed
+    // in Today on the Board). A toast says so, with Undo.
+    const pastTheWeek = day => day > daysFrom(toLocalDateStr(new Date()))[WEEK_DAYS - 1];
     async function setCardDate(id, day) {
       const c = boardCards.find(x => x.id === id);
       if (!c || isTmp(id) || !/^\d{4}-\d{2}-\d{2}$/.test(day || '') || dayOf(c) === day || !notionReady()) return;
-      const old = c.date, from = c.status, toNext = isOpenStatus(from) && afterThisWeek(day), t = turn;
+      const old = c.date, from = c.status, toNext = isOpenStatus(from) && pastTheWeek(day), t = turn;
       const put = (date, status) => { c.date = date; c.status = status; sortByDate(); redrawCards(); };
       remember(c.title, () => putCard(id, { date: old, ...(toNext ? { status: from } : {}) }));
       put(day, toNext ? 'Next' : from);
@@ -4064,8 +4064,8 @@
     }
     // + Add a card under the To do list (her ask 2026-12-14): the card shows
     // in the list and in Today on the Board. It is dated the day shown, or
-    // today on a week that holds today (and on a day or week gone by). On a
-    // later week it goes to Next, as any card dated after this week does.
+    // today on five days that hold today (and on days gone by). On later
+    // days in Week it goes to Next, as any card dated past the week does.
     const sideAddEl = document.getElementById('sideAdd'), sideAddBtn = document.getElementById('sideAddBtn');
     window.openSideAdd = () => {
       if (!notionReady()) return;
@@ -4079,7 +4079,7 @@
       if (!v.text) return;
       const today = toLocalDateStr(new Date()), days = viewDays();
       const day = days.includes(today) || days[0] < today ? today : days[0];
-      createCard(weekMode && afterThisWeek(day) ? 'Next' : 'Today', v.text, v.rich, day);
+      createCard(weekMode && pastTheWeek(day) ? 'Next' : 'Today', v.text, v.rich, day);
       if (!days.includes(day)) showToast('Added to today.');
     }
     function closeSideAdd() {
