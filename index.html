@@ -470,6 +470,7 @@
     .color-pop[hidden] { display: none; }
     .pop-dup { margin-top: 8px; border: 1px dashed var(--line); background: #fff; color: var(--ink-soft); border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
     .pop-dup:hover { color: var(--ink); border-color: var(--muted); }
+    .pop-dup + .pop-dup { margin-left: 6px; }
     .day-add { width: 100%; border: 1px dashed var(--line); background: none; border-radius: 8px; padding: 7px; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
     .day-add:hover { border-color: var(--muted); color: var(--ink); }
     .day-note { font-size: 12px; color: var(--ink-soft); line-height: 1.45; margin-top: 10px; }
@@ -2612,6 +2613,34 @@
       if (data) { Object.assign(temp, data[0]); renderDay(); }
     }
 
+    // A block she added becomes a card on the Board only when she asks, with
+    // Add to Board in the box a click opens (her ask 2026-12-14: "I dont want
+    // every card to be on the kanban"). The card takes the block's name, its
+    // day and the color she picked; the block becomes that card's block. A
+    // block on today goes to Today, a later one to Next. A block on an
+    // earlier day has no button: no open card gets a past date.
+    const canAddToBoard = b => !b.notion_id && !isTmp(b.id) && notionState === 'ok' && b.day >= toLocalDateStr(new Date());
+    async function addBlockToBoard(b) {
+      if (!canAddToBoard(b) || !notionReady()) return;
+      const status = b.day === toLocalDateStr(new Date()) ? 'Today' : 'Next', title = b.title;
+      const pick = (PICK_COLORS.find(([, cls]) => cls === b.color) || [])[0];
+      const color = pick && pickedClass(pick) !== cardColor(title) ? pick : undefined;   // the rules already give it this color
+      const temp = { id: 'tmp-' + Date.now(), title, status, date: b.day, tags: [], color };
+      boardCards.push(temp);
+      sortByDate();
+      redrawCards();
+      const r = await boardWrite({ action: 'create', status, title }, 'add it to the Board',
+        () => { boardCards = boardCards.filter(x => x !== temp); redrawCards(); });
+      if (!r || !r.card) return;
+      Object.assign(temp, r.card, { date: b.day, color });
+      redrawCards();
+      const cur = dayBlocks.find(x => x.id === b.id) || b;   // the list may have reloaded meanwhile
+      updateBlock(cur, { notion_id: temp.id });
+      await boardWrite({ action: 'schedule', id: temp.id, day: b.day }, 'date it');
+      if (color) await boardWrite({ action: 'color', id: temp.id, color }, 'set its color');
+      showMessage(`Added to the Board, in ${status}.`, 'success');
+    }
+
     window.addOwnBlock = async () => {
       const title = (prompt('What do you want to block out?') || '').trim();
       if (!title) return;
@@ -4307,7 +4336,8 @@
         ? `<div class="pop-name" contenteditable="true" role="textbox" aria-label="Name">${nameHtml(card.title, card.rich)}</div>${tagChips(card)}`
         : `<input class="pop-name" type="text" aria-label="Name" value="${escapeHtml(card ? card.title : b.title)}">`)
         + `<div class="pop-colors">${colorChoices(current, card ? 'Auto' : 'None')}</div>`
-        + (b.list ? '' : '<button type="button" class="pop-dup" data-dup title="Add a copy right after it, on the calendar only">Duplicate</button>');
+        + (b.list ? '' : '<button type="button" class="pop-dup" data-dup title="Add a copy right after it, on the calendar only">Duplicate</button>')
+        + (!b.list && canAddToBoard(b) ? '<button type="button" class="pop-dup" data-to-board title="Make it a card on the Board too">Add to Board</button>' : '');
       colorPop.hidden = false;
       const w = colorPop.offsetWidth, h = colorPop.offsetHeight;
       colorPop.style.left = Math.min(Math.max(8, x - w / 2), innerWidth - w - 8) + 'px';
@@ -4355,6 +4385,12 @@
         closeColorPop(true);   // keeps a name typed first
         const cur = dayBlocks.find(x => x.id === b.id) || b;
         duplicateBlock(cur, cur.day, cur.end_min);   // right after it
+        return;
+      }
+      if (e.target.closest('[data-to-board]') && colorFor && !colorFor.list) {
+        const b = colorFor;
+        closeColorPop(true);   // a name typed first goes to the card too
+        addBlockToBoard(dayBlocks.find(x => x.id === b.id) || b);
         return;
       }
       const co = e.target.closest('[data-color]');
