@@ -472,6 +472,8 @@
     .pop-dup { margin-top: 8px; border: 1px dashed var(--line); background: #fff; color: var(--ink-soft); border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
     .pop-dup:hover { color: var(--ink); border-color: var(--muted); }
     .pop-dup + .pop-dup { margin-left: 6px; }
+    .pop-meet { display: block; width: 100%; padding: 5px 10px; }
+    .pop-meet + .pop-dup { margin-left: 0; }
     .day-add { width: 100%; border: 1px dashed var(--line); background: none; border-radius: 8px; padding: 7px; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
     .day-add:hover { border-color: var(--muted); color: var(--ink); }
     .day-note { font-size: 12px; color: var(--ink-soft); line-height: 1.45; margin-top: 10px; }
@@ -494,6 +496,9 @@
       border-radius: 6px; padding: 3px 54px 3px 8px; font-size: 12px; line-height: 1.3; overflow: hidden;
       cursor: grab; user-select: none; -webkit-user-select: none; z-index: 3;
     }
+    .dblock.inside { background: var(--paper); border-color: #C9B196; z-index: 4; }   /* a meeting inside Work */
+    body.week-mode .dblock.inside { padding: 2px 3px 2px 5px; font-size: 11px; line-height: 1.2; }   /* a Week column is narrow: the name only */
+    body.week-mode .dblock.inside .when { display: none; }
     .dblock .t { font-weight: 500; }
     .dblock .when { color: var(--ink-soft); font-size: 11px; }
     .dblock.done { opacity: .5; }
@@ -2480,11 +2485,14 @@
         html += `<div class="day-hour ${m % 60 ? 'half' : ''}" style="top:${top}px">${m % 60 ? '' : `<span>${fmtMin(m)}</span>`}</div>`;
       }
       days.forEach((day, di) => {
-        // Items that overlap in time sit side by side.
-        const items = [
+        // Items that overlap in time sit side by side, except that a meeting
+        // sits inside the Work block it falls in (see workOver).
+        const all = [
           ...entries.get(day).timed.map(t => ({ fixed: t, s: Math.max(DAY_START, t.start), e: Math.min(DAY_END, t.end) })).filter(i => i.e > DAY_START),
           ...dayBlocks.filter(b => b.day === day).map(b => ({ block: b, s: b.start_min, e: b.end_min })),
         ].sort((a, b) => a.s - b.s || b.e - a.e);
+        all.forEach(i => { const w = i.block && workOver(i.block); i.host = w ? all.find(x => x.block === w) : null; });
+        const items = all.filter(i => !i.host);
         // Overlapping items share the width. A block dragged to a side keeps
         // it (its lane, lower = further left); the rest go by start time.
         let cluster = [], clusterEnd = -1;
@@ -2500,22 +2508,34 @@
           const n = Math.max(...cluster.map(i => i.col)) + 1;
           cluster.forEach(i => { i.cols = n; });
         };
-        items.forEach(i => {
-          if (i.s >= clusterEnd && cluster.length) { settle(); cluster = []; }
-          cluster.push(i);
-          clusterEnd = Math.max(clusterEnd, i.e);
-        });
-        if (cluster.length) settle();
-        const pos = i => `left:calc(${i.col * 100 / i.cols}% + 4px);width:calc(${100 / i.cols}% - 8px);top:${(i.s - DAY_START) * pxPerMin}px`;
+        const spread = list => {
+          cluster = []; clusterEnd = -1;
+          list.forEach(i => {
+            if (i.s >= clusterEnd && cluster.length) { settle(); cluster = []; }
+            cluster.push(i);
+            clusterEnd = Math.max(clusterEnd, i.e);
+          });
+          if (cluster.length) settle();
+        };
+        spread(items);
+        new Set(all.map(i => i.host).filter(Boolean)).forEach(w => spread(all.filter(i => i.host === w)));
+        const pos = i => {
+          const top = `top:${(i.s - DAY_START) * pxPerMin}px`, box = i.host || i;
+          const left = box.col * 100 / box.cols, width = 100 / box.cols;
+          if (!i.host) return `left:calc(${left}% + 4px);width:calc(${width}% - 8px);${top}`;
+          const part = `(${width}% - 20px) / ${i.cols}`;   // the Work block, less its edges
+          return `left:calc(${left}% + 10px + ${i.col} * ${part});width:calc(${part} - ${i.cols > 1 ? 2 : 0}px);${top}`;
+        };
         let col = '';
-        items.filter(i => i.fixed).forEach(i => {
+        all.filter(i => i.fixed).forEach(i => {
           col += `<div class="dblock fixed trip-badge ${i.fixed.created_by || 'unset'}" data-trip="${i.fixed.id}" style="${pos(i)};height:${Math.max(18, (i.e - i.s) * pxPerMin - 2)}px"><div class="t">${escapeHtml(i.fixed.name)}</div><div class="grip top"></div><div class="grip bottom"></div></div>`;
         });
-        items.filter(i => i.block).forEach(i => {
+        // Work first, so its meetings draw on top of it.
+        all.filter(i => i.block).sort((a, b) => !!a.host - !!b.host).forEach(i => {
           const b = i.block;
           const h = (b.end_min - b.start_min) * pxPerMin - 2, short = h < 24;
           col += `
-            <div class="dblock ${b.color || ''} ${b.done ? 'done' : ''} ${short ? 'short' : ''} ${b.notion_id ? 'linked' : ''}" data-block="${b.id}" style="${pos(i)};height:${h}px" title="${escapeHtml(b.title)}">
+            <div class="dblock ${b.color || ''} ${b.done ? 'done' : ''} ${short ? 'short' : ''} ${b.notion_id ? 'linked' : ''} ${i.host ? 'inside' : ''}" data-block="${b.id}" style="${pos(i)};height:${h}px" title="${escapeHtml(b.title)}">
               <div class="t">${nameHtml(b.title)}</div>
               ${h > 30 ? `<div class="when">${fmtMin(b.start_min)}–${fmtMin(b.end_min)}</div>` : ''}
               <div class="acts">
@@ -2601,6 +2621,13 @@
       notionSync({ action: 'schedule', id: cardId, day, ...extra, ...(toToday ? { status: 'Today' } : {}) });
     }
 
+    // A meeting is a block in the Work color (her ask 2026-12-15: meetings go
+    // "within work, not beside it"). Over a Work block it is drawn inside it,
+    // on any day; elsewhere it is a plain brown block. Returns that Work block.
+    const isWork = b => /^work\b/i.test((b.title || '').trim());
+    const workOver = (b, day = b.day, start = b.start_min) => b.color === 'c-brown' && !isWork(b)
+      ? dayBlocks.find(w => isWork(w) && w.day === day && w.start_min <= start && start < w.end_min) : undefined;
+
     // A block normally holds its card's place: the card leaves the To do list,
     // and its Notion date follows the block. A `part` block (her ask
     // 2026-12-14: "for when im doing something in 2 parts") is the same card
@@ -2676,7 +2703,7 @@
       return m ? +m[1] : null;
     }
 
-    async function createOwnBlock(start, end, day = dayDate) {
+    async function createOwnBlock(start, end, day = dayDate, color = null) {
       const raw = (prompt(`What is it? Add a length to change ${fmtMin(start)}–${fmtMin(end)}, like "Meditate 20m" or "Gimbal 2h".`) || '').trim();
       if (!raw) { renderDay(); return; }
       // A length at the end of the name sets how long it is.
@@ -2686,7 +2713,7 @@
         const len = parseLength(tail[2]);
         if (len >= 5) { title = tail[1]; end = Math.min(DAY_END, start + len); }
       }
-      await addBlock({ day, title, color: ownColor(title), start_min: start, end_min: end }, 'add it');
+      await addBlock({ day, title, color: color || ownColor(title), start_min: start, end_min: end }, 'add it');
     }
 
     // A copy of a block, same name, color and length, on the calendar only
@@ -4450,10 +4477,12 @@
     // the blocks it overlaps there, and on the right half to their right (her
     // ask 2026-12-13). Nothing overlapping: its side is left as it was.
     function sideLane(b, day, s, e, x) {
-      const others = dayBlocks.filter(o => o !== b && o.day === day && o.start_min < e && s < o.end_min);
+      // Meetings inside one Work block share its width; the rest share the day's.
+      const work = workOver(b, day, s);
+      const others = dayBlocks.filter(o => o !== b && o !== work && o.day === day && o.start_min < e && s < o.end_min && workOver(o) === work);
       if (!others.length) return undefined;
       const lanes = others.map(o => typeof o.lane === 'number' ? o.lane : 0);
-      const r = colOf(day).getBoundingClientRect();
+      const r = ((work && document.querySelector(`.dblock[data-block="${work.id}"]`)) || colOf(day)).getBoundingClientRect();
       return x < r.left + r.width / 2 ? Math.min(0, ...lanes) - 1 : Math.max(0, ...lanes) + 1;
     }
     function resizeRange(d, clientY) {
@@ -4550,6 +4579,12 @@
     // Cmd+B bolds, as in the card panel.
     const colorPop = document.getElementById('colorPop');
     let colorTimer = null, colorFor = null;   // a block, or { notion_id, list: true } for a list card
+    // In the Work block's box: a meeting inside it, at the time she clicked
+    // (her ask 2026-12-15).
+    function meetingButton(b, y) {
+      const at = Math.max(b.start_min, Math.min(b.end_min - DEFAULT_LEN, Math.floor(minuteAt(y) / SNAP) * SNAP));
+      return `<button type="button" class="pop-dup pop-meet" data-meet="${at}" title="It goes inside Work; drag it to move it">+ Add a meeting at ${fmtMin(at)}</button>`;
+    }
     function openColorPop(b, x, y, yAbove = y) {
       const card = b.notion_id && boardCards.find(c => c.id === b.notion_id);
       if (b.notion_id && !card) return;
@@ -4559,6 +4594,7 @@
         ? `<div class="pop-name" contenteditable="true" role="textbox" aria-label="Name">${nameHtml(card.title, card.rich)}</div>${tagChips(card)}`
         : `<input class="pop-name" type="text" aria-label="Name" value="${escapeHtml(card ? card.title : b.title)}">`)
         + `<div class="pop-colors">${colorChoices(current, card ? 'Auto' : 'None')}</div>`
+        + (!b.list && isWork(b) ? meetingButton(b, y) : '')
         + (b.list ? '' : '<button type="button" class="pop-dup" data-dup title="Add a copy right after it, on the calendar only">Duplicate</button>')
         + (!b.list && canAddToBoard(b) ? '<button type="button" class="pop-dup" data-to-board title="Make it a card on the Board too">Add to Board</button>' : '')
         + (!b.list && card && card.status !== 'Done' ? '<button type="button" class="pop-dup" data-card-done title="Move the card to Done on the Board, and fade the block">Done on Board</button>' : '');
@@ -4617,6 +4653,13 @@
         const id = colorFor.notion_id;
         closeColorPop(true);
         moveCard(id, 'Done');
+        return;
+      }
+      const meet = e.target.closest('[data-meet]');
+      if (meet && colorFor) {
+        const at = +meet.dataset.meet, { day } = colorFor;
+        closeColorPop(true);
+        setTimeout(() => createOwnBlock(at, at + DEFAULT_LEN, day, 'c-brown'), 0);
         return;
       }
       if (e.target.closest('[data-to-board]') && colorFor && !colorFor.list) {
