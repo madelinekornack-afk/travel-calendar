@@ -2250,7 +2250,7 @@
       ]);
       let blocks = b.data || [];
       if (!b.error) {
-        blocks = [...blocks, ...await seedWorkouts(db, days.filter(d => d >= toLocalDateStr(new Date())), blocks)];
+        blocks = [...blocks, ...await seedDaily(db, days.filter(d => d >= toLocalDateStr(new Date())), blocks)];
         if (!t.error) blocks = await seedWalks(db, days, blocks, t.data || []);
       }
       if (seq !== loadSeq) return;   // a newer day or week was asked for meanwhile
@@ -2262,23 +2262,26 @@
       if (notionState === 'ok') syncBlockNames();
     }
 
-    // Every day from today on gets a 1-hour Workout block at 9am, once (her
-    // ask 2026-12-13). day_seeds remembers which days got theirs, so a
-    // workout she moves or removes stays as she left it; a day that already
-    // has a workout on it gets no second one.
-    const WORKOUT = { title: 'Workout', start_min: 9 * 60, end_min: 10 * 60 };
-    async function seedWorkouts(db, days, have) {
+    // Blocks every day gets once, from today on: Workout at 9am (her ask
+    // 2026-12-13) and Meditate at 7pm (2026-12-14), travel days included.
+    // They are calendar-only. day_seeds remembers which days got which, so
+    // one she moves or removes stays as she left it; a day that already has
+    // one by that name gets no second one. A new daily block is one line here.
+    const DAILY = [
+      { kind: 'workout', title: 'Workout', color: 'c-shop', start_min: 9 * 60, end_min: 10 * 60, has: /workout/i },
+      { kind: 'meditate', title: 'Meditate', color: 'c-wed', start_min: 19 * 60, end_min: 19 * 60 + 15, has: /meditat/i },
+    ];
+    async function seedDaily(db, days, have) {
       if (!days.length) return [];
       const { data, error } = await db.from('day_seeds')
-        .upsert(days.map(day => ({ day })), { onConflict: 'day', ignoreDuplicates: true }).select();
-      if (error) { console.error('Workouts:', error); return []; }
-      const fresh = (data || []).map(r => r.day)
-        .filter(day => !have.some(b => b.day === day && /workout/i.test(b.title || '')));
+        .upsert(DAILY.flatMap(({ kind }) => days.map(day => ({ kind, day }))), { onConflict: 'kind,day', ignoreDuplicates: true }).select();
+      if (error) { console.error('Daily blocks:', error); return []; }
+      const fresh = DAILY.flatMap(({ kind, has, ...block }) => (data || [])
+        .filter(r => r.kind === kind && !have.some(b => b.day === r.day && has.test(b.title || '')))
+        .map(r => ({ day: r.day, ...block })));
       if (!fresh.length) return [];
-      const res = await db.from('day_blocks')
-        .insert(fresh.map(day => ({ day, title: WORKOUT.title, color: ownColor(WORKOUT.title), start_min: WORKOUT.start_min, end_min: WORKOUT.end_min })))
-        .select();
-      if (res.error) { console.error('Workouts:', res.error); return []; }
+      const res = await db.from('day_blocks').insert(fresh).select();
+      if (res.error) { console.error('Daily blocks:', res.error); return []; }
       return res.data || [];
     }
 
