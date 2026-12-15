@@ -27,6 +27,8 @@
       --hotel: #7A5C99;
       --appt: #D9A441;
       --plans: #6B8E4E;
+      --me-bg: #F6DFD3;   /* Maddy things on the Day, Week and Board tabs */
+      --me-line: #E2B7A2;
       --maxi: #3D4A5C;
       --period: #B5476B;
       --fertile: #8FB3A0;
@@ -445,17 +447,15 @@
     .dcard .bdate:hover { color: var(--ink); }
     .dcard.selected { box-shadow: 0 0 0 2px var(--ink); }
     .dcard .st { font-size: 10px; font-weight: 600; color: #4E8A5F; text-transform: uppercase; margin-right: 4px; }
-    :is(.dcard, .dblock, .bcard, .sw).c-grey { background: #F4F1EC; border-color: #E6E0D6; }
-    :is(.dcard, .dblock, .bcard, .sw).c-m { background: #E7EFE9; border-color: #CFDDD3; }
-    :is(.dcard, .dblock, .bcard, .sw).c-ret { background: #F7F0DA; border-color: #E8DDB8; }
-    :is(.dcard, .dblock, .bcard, .sw).c-shop { background: #EFE9F5; border-color: #DCD0E8; }
-    :is(.dcard, .dblock, .bcard, .sw).c-wed { background: #F7E8EE; border-color: #EBD2DD; }
-    :is(.dcard, .dblock, .bcard, .sw).c-phil { background: #E3EDF4; border-color: #C9DBE7; }
-    :is(.dcard, .dblock, .bcard, .sw).c-work { background: #C9E8E2; border-color: #8FC9BE; }   /* a deeper teal, so Work and Maxinomics green differ (2026-12-13) */
-    :is(.dcard, .dblock, .bcard, .sw).c-orange { background: #FBE5D2; border-color: #EDC29D; }
-    :is(.dcard, .dblock, .bcard, .sw).c-red { background: #F8DFDB; border-color: #E8B7B0; }
-    :is(.dcard, .dblock, .bcard, .sw).c-brown { background: #EDE2D5; border-color: #D3BFA8; }
-    :is(.dcard, .dblock, .bcard, .sw).c-slate { background: #E3E6EC; border-color: #BFC6D2; }
+    /* Five groups (her ask 2026-12-14: fewer colors). Appointments are calendar
+       entries in solid dark yellow (--appt); anything out of the house is the
+       light yellow of the same hue. If one changes, change the other with it. */
+    :is(.dcard, .dblock, .bcard, .sw).c-brown { background: #EDE2D5; border-color: #D3BFA8; }   /* Work */
+    :is(.dcard, .dblock, .bcard, .sw).c-m { background: #E7EFE9; border-color: #CFDDD3; }       /* Maxinomics */
+    :is(.dcard, .dblock, .bcard, .sw).c-ret { background: #F7F0DA; border-color: #E8DDB8; }     /* Out of the house */
+    :is(.dcard, .dblock, .bcard, .sw).c-me { background: var(--me-bg); border-color: var(--me-line); }   /* Maddy things */
+    :is(.dcard, .dblock, .bcard, .sw).c-phil { background: #E3EDF4; border-color: #C9DBE7; }    /* Ask Phil */
+    :is(.dcard, .dblock, .bcard, .sw).c-grey { background: #F4F1EC; border-color: #E6E0D6; }    /* Paused, Backlog */
     /* Picking a color: a row in the card panel, a small popover for a block. */
     .cp-colors, .pop-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .cp-colors { margin: -6px 0 14px; }
@@ -2036,38 +2036,40 @@
       else if (y > r.bottom - 30) sc.scrollTop += 12;
     }
 
-    // Card colors copy the color rules of "View I use" in her Notion app, in
-    // the same order: the first match wins (read from the app 2026-12-08).
-    // Grey for Paused (her "waiting" column) and Backlog beats the Ask Phil
-    // tag; "Ask Phil" typed in the name stays blue everywhere. Name tests
-    // ignore case, as Notion's "contains" does. Maxinomics shows slate here,
-    // not Notion's green (her pick 2026-12-13, the color of her Fertility card).
+    // Card colors began as the rules of "View I use" in her Notion app, in the
+    // same order: the first match wins. Grey for Paused (her "waiting" column)
+    // and Backlog beats the Ask Phil tag; "Ask Phil" typed in the name stays
+    // blue everywhere. Maxinomics is green, as in Notion (her pick 2026-12-14,
+    // after a day of slate). The last two rules group the rest by name, from
+    // the names she uses: out of the house, then Maddy things (not Maxinomics,
+    // not out of the house).
     const nameHas = (c, text) => (c.title || '').toLowerCase().includes(text.toLowerCase());
     const tagged = (c, tag) => (c.tags || []).includes(tag);
     const COLOR_RULES = [
       [c => nameHas(c, 'Ask Phil'), 'c-phil'],
       [c => c.status === 'Paused' || c.status === 'Backlog', 'c-grey'],
-      [c => nameHas(c, 'M -'), 'c-slate'],
+      [c => nameHas(c, 'M -'), 'c-m'],
       [c => tagged(c, 'Ask Phil'), 'c-phil'],
-      [c => tagged(c, 'Maxinomics'), 'c-slate'],
-      [c => nameHas(c, 'Wedding - Shop'), 'c-shop'],
-      [c => nameHas(c, 'Wedding'), 'c-wed'],
-      [c => nameHas(c, 'Return'), 'c-ret'],
+      [c => tagged(c, 'Maxinomics'), 'c-m'],
+      [c => /\breturn|^drive\b|^grocer|^po box\b|\bdry clean/i.test(c.title || ''), 'c-ret'],
+      [c => /^(walk|workout|run|clean|meditat\w*|shower|get ready|pack|cook)\b|\bgarden\b|\bwedding\b/i.test(c.title || ''), 'c-me'],
     ];
-    // Colors she can pick for a card or a block (her ask 2026-12-13). A card's
-    // pick is saved in its Notion "Color" property and beats the rules above;
-    // with none picked, the rules decide. A block she adds named "Work" is
-    // brown, and one named "Workout" is purple (her picks 2026-12-13, from
-    // the colors she gave Monday's Work and the Workouts).
-    const PICK_COLORS = [['teal', 'c-work'], ['blue', 'c-phil'], ['green', 'c-m'], ['yellow', 'c-ret'],
-                         ['orange', 'c-orange'], ['red', 'c-red'], ['purple', 'c-shop'], ['pink', 'c-wed'],
-                         ['brown', 'c-brown'], ['slate', 'c-slate'], ['grey', 'c-grey']];
-    const pickedClass = name => (PICK_COLORS.find(([n]) => n === name) || [])[1] || '';
+    // Colors she can pick for a card or a block: name saved, class, label. A
+    // card's pick is saved in its Notion "Color" property and beats the rules
+    // above; with none picked, the rules decide. There were eleven until
+    // 2026-12-14; picks of a color that is gone show as the group they meant
+    // (OLD_PICKS for cards, OLD_CLASSES for blocks).
+    const PICK_COLORS = [['brown', 'c-brown', 'Work'], ['green', 'c-m', 'Maxinomics'], ['yellow', 'c-ret', 'Out of the house'],
+                         ['pink', 'c-me', 'Maddy things'], ['blue', 'c-phil', 'Ask Phil']];
+    const OLD_PICKS = { slate: 'green', teal: 'brown', orange: 'pink', red: 'pink', purple: 'pink' };
+    const OLD_CLASSES = { 'c-slate': 'c-m', 'c-work': 'c-brown', 'c-orange': 'c-me', 'c-red': 'c-me', 'c-shop': 'c-me', 'c-wed': 'c-me' };
+    const pickName = name => OLD_PICKS[name] || name || '';
+    const pickedClass = name => (PICK_COLORS.find(([n]) => n === pickName(name)) || [])[1] || '';
     // A Paused card is always grey, whatever color was picked (her ask
     // 2026-12-13); its pick shows again when it leaves Paused.
     const boardColor = c => c.status === 'Paused' ? 'c-grey' : pickedClass(c.color) || (COLOR_RULES.find(([test]) => test(c)) || [, ''])[1];
     const cardColor = (title, tags = [], color) => boardColor({ title, tags, color });
-    const ownColor = title => /^workout\b/i.test(title.trim()) ? 'c-shop' : /^work\b/i.test(title.trim()) ? 'c-brown' : cardColor(title);
+    const ownColor = title => /^work\b/i.test(title.trim()) ? 'c-brown' : cardColor(title.trim());
     const fmtMin = m => {
       const h = Math.floor(m / 60) % 24, mm = m % 60;
       return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''}${h < 12 ? 'am' : 'pm'}`;
@@ -2248,11 +2250,8 @@
         db.from('day_blocks').select('*').gte('day', first).lte('day', last).order('start_min'),
         db.from('trips').select('*').lte('start_date', last + 'T23:59:59').gte('end_date', first),
       ]);
-      let blocks = b.data || [];
-      if (!b.error) {
-        blocks = [...blocks, ...await seedDaily(db, days.filter(d => d >= toLocalDateStr(new Date())), blocks)];
-        if (!t.error) blocks = await seedWalks(db, days, blocks, t.data || []);
-      }
+      let blocks = (b.data || []).map(x => ({ ...x, color: OLD_CLASSES[x.color] || x.color }));
+      if (!b.error) blocks = await seedDaily(db, days, blocks, t.error ? null : t.data || []);
       if (seq !== loadSeq) return;   // a newer day or week was asked for meanwhile
       if (b.error) console.error(b.error);
       if (t.error) console.error(t.error);
@@ -2262,79 +2261,67 @@
       if (notionState === 'ok') syncBlockNames();
     }
 
-    // Blocks every day gets once, from today on: Workout at 9am (her ask
-    // 2026-12-13) and Meditate at 7pm (2026-12-14), travel days included.
-    // They are calendar-only. day_seeds remembers which days got which, so
-    // one she moves or removes stays as she left it; a day that already has
-    // one by that name gets no second one. A new daily block is one line here.
+    // Blocks each day gets once, from today on (her asks 2026-12-13 and 14).
+    // `skip` names the Calendar entries that keep a block off a day: Walk
+    // stays off appointment and travel days, Clean off travel days. Those two
+    // show today only before their time (`ahead`). `has` finds one she already
+    // has that day, which then gets no second one. They are calendar-only.
+    // day_seeds remembers which day got which, and the block it is, so one
+    // she moves, renames or removes stays as she left it. One still untouched
+    // goes away if a `skip` entry lands on its day later, and comes back if
+    // that entry is removed. A new daily block is one line here.
+    const TRAVEL = ['trip', 'flight', 'hotel'];
     const DAILY = [
-      { kind: 'workout', title: 'Workout', color: 'c-shop', start_min: 9 * 60, end_min: 10 * 60, has: /workout/i },
-      { kind: 'meditate', title: 'Meditate', color: 'c-wed', start_min: 19 * 60, end_min: 19 * 60 + 15, has: /meditat/i },
+      { kind: 'workout', title: 'Workout', start_min: 9 * 60, end_min: 10 * 60, has: /workout/i, skip: [] },
+      { kind: 'walk', title: 'Walk', start_min: 16 * 60, end_min: 16 * 60 + 30, has: /\bwalk/i, skip: ['appt', ...TRAVEL], ahead: true },
+      { kind: 'clean', title: 'Clean', start_min: 17 * 60, end_min: 18 * 60, has: /^clean\b/i, skip: TRAVEL, ahead: true },
+      { kind: 'meditate', title: 'Meditate', start_min: 19 * 60, end_min: 19 * 60 + 15, has: /meditat/i, skip: [] },
     ];
-    async function seedDaily(db, days, have) {
-      if (!days.length) return [];
-      const { data, error } = await db.from('day_seeds')
-        .upsert(DAILY.flatMap(({ kind }) => days.map(day => ({ kind, day }))), { onConflict: 'kind,day', ignoreDuplicates: true }).select();
-      if (error) { console.error('Daily blocks:', error); return []; }
-      const fresh = DAILY.flatMap(({ kind, has, ...block }) => (data || [])
-        .filter(r => r.kind === kind && !have.some(b => b.day === r.day && has.test(b.title || '')))
-        .map(r => ({ day: r.day, ...block })));
-      if (!fresh.length) return [];
-      const res = await db.from('day_blocks').insert(fresh).select();
-      if (res.error) { console.error('Daily blocks:', res.error); return []; }
-      return res.data || [];
-    }
+    // Takes the loaded blocks and Calendar entries (null if those did not
+    // load: then nothing that depends on them changes); returns the blocks.
+    async function seedDaily(db, days, blocks, trips) {
+      const now = new Date(), today = toLocalDateStr(now), minute = now.getHours() * 60 + now.getMinutes();
+      const coming = days.filter(d => d >= today);
+      if (!coming.length) return blocks;
+      const { data: seeds, error } = await db.from('day_seeds').select('kind, day, block_id').in('day', coming);
+      if (error) { console.error('Daily blocks:', error); return blocks; }
+      const slots = DAILY.filter(d => trips || !d.skip.length).flatMap(d => coming
+        .filter(day => day > today || !d.ahead || minute < d.start_min)
+        .map(day => ({ d, day, seed: seeds.find(s => s.kind === d.kind && s.day === day),
+          busy: d.skip.length > 0 && trips.some(t => d.skip.includes(t.created_by) && t.start_date.slice(0, 10) <= day && day <= t.end_date.slice(0, 10)) })));
 
-    // A 30-minute Walk at 4pm every day, except a day with an appointment or
-    // travel (trip, flight or hotel) on the Calendar (her ask 2026-12-14).
-    // Today gets one only before 4pm. walk_seeds remembers each day that got
-    // a walk and which block it is, so a walk she moves, renames or removes
-    // stays as she left it. A walk still untouched goes away if an
-    // appointment or travel lands on its day later, and comes back if that
-    // entry is removed. Takes the loaded blocks, returns them updated.
-    const WALK = { title: 'Walk', start_min: 16 * 60, end_min: 16 * 60 + 30 };
-    const WALK_SKIP_KEYS = ['appt', 'trip', 'flight', 'hotel'];
-    async function seedWalks(db, days, blocks, trips) {
-      const now = new Date(), today = toLocalDateStr(now);
-      const open = days.filter(d => d > today || (d === today && now.getHours() * 60 + now.getMinutes() < WALK.start_min));
-      if (!open.length) return blocks;
-      const busy = day => trips.some(t => WALK_SKIP_KEYS.includes(t.created_by)
-        && t.start_date.slice(0, 10) <= day && day <= t.end_date.slice(0, 10));
-      const { data: seeds, error } = await db.from('walk_seeds').select('day, block_id').in('day', open);
-      if (error) { console.error('Walks:', error); return blocks; }
-
-      const untouched = s => blocks.some(b => b.id === s.block_id && b.title === WALK.title
-        && b.start_min === WALK.start_min && b.end_min === WALK.end_min && !b.done);
-      const stale = seeds.filter(s => busy(s.day) && untouched(s));
-      if (stale.length) {
-        const ids = stale.map(s => s.block_id);
+      const ids = slots.filter(({ d, seed, busy }) => busy && seed && blocks.some(b => b.id === seed.block_id
+        && b.title === d.title && b.start_min === d.start_min && b.end_min === d.end_min && !b.done)).map(x => x.seed.block_id);
+      if (ids.length) {
         const del = await db.from('day_blocks').delete().in('id', ids);
-        if (del.error) console.error('Walks:', del.error);
+        if (del.error) console.error('Daily blocks:', del.error);
         else {
-          const undo = await db.from('walk_seeds').delete().in('day', stale.map(s => s.day));
-          if (undo.error) console.error('Walks:', undo.error);
+          const undo = await db.from('day_seeds').delete().in('block_id', ids);
+          if (undo.error) console.error('Daily blocks:', undo.error);
           blocks = blocks.filter(b => !ids.includes(b.id));
         }
       }
 
-      const want = open.filter(d => !busy(d) && !seeds.some(s => s.day === d));
+      const want = slots.filter(x => !x.busy && !x.seed);
       if (!want.length) return blocks;
-      const claim = await db.from('walk_seeds')
-        .upsert(want.map(day => ({ day })), { onConflict: 'day', ignoreDuplicates: true }).select();
-      if (claim.error) { console.error('Walks:', claim.error); return blocks; }
-      const fresh = (claim.data || []).map(r => r.day)
-        .filter(day => !blocks.some(b => b.day === day && /\bwalk/i.test(b.title || '')));
+      const claim = await db.from('day_seeds')
+        .upsert(want.map(({ d, day }) => ({ kind: d.kind, day })), { onConflict: 'kind,day', ignoreDuplicates: true }).select();
+      if (claim.error) { console.error('Daily blocks:', claim.error); return blocks; }
+      const fresh = want.filter(({ d, day }) => (claim.data || []).some(r => r.kind === d.kind && r.day === day)
+        && !blocks.some(b => b.day === day && d.has.test(b.title || '')));
       if (!fresh.length) return blocks;
       const res = await db.from('day_blocks')
-        .insert(fresh.map(day => ({ day, title: WALK.title, color: ownColor(WALK.title), start_min: WALK.start_min, end_min: WALK.end_min })))
+        .insert(fresh.map(({ d, day }) => ({ day, title: d.title, color: ownColor(d.title), start_min: d.start_min, end_min: d.end_min })))
         .select();
       if (res.error) {
-        console.error('Walks:', res.error);
-        await db.from('walk_seeds').delete().in('day', fresh);   // try again on the next load
+        console.error('Daily blocks:', res.error);
+        await Promise.all(fresh.map(({ d, day }) => db.from('day_seeds').delete().eq('kind', d.kind).eq('day', day)));   // try again on the next load
         return blocks;
       }
-      await Promise.all((res.data || []).map(w => db.from('walk_seeds').update({ block_id: w.id }).eq('day', w.day)));
-      return [...blocks, ...(res.data || [])];
+      const made = res.data || [];
+      const link = await db.from('day_seeds').upsert(made.map(b => ({ kind: DAILY.find(d => d.title === b.title).kind, day: b.day, block_id: b.id })), { onConflict: 'kind,day' });
+      if (link.error) console.error('Daily blocks:', link.error);
+      return [...blocks, ...made];
     }
 
     function shiftDay(n) {
@@ -3102,7 +3089,7 @@
     // card, which goes back to the rules; None for a block, which is white).
     function colorChoices(current, none) {
       return `<button type="button" class="sw-auto ${current ? '' : 'on'}" data-color="">${none}</button>`
-        + PICK_COLORS.map(([n, cls]) => `<button type="button" class="sw ${cls} ${current === n ? 'on' : ''}" data-color="${n}" title="${n[0].toUpperCase() + n.slice(1)}" aria-label="${n}"></button>`).join('');
+        + PICK_COLORS.map(([n, cls, label]) => `<button type="button" class="sw ${cls} ${pickName(current) === n ? 'on' : ''}" data-color="${n}" title="${label}" aria-label="${label}"></button>`).join('');
     }
     // A card's color, saved in Notion; its blocks on the timeline follow.
     async function setCardColor(id, name) {
