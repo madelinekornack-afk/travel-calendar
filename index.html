@@ -1656,13 +1656,13 @@
     mobileQuery.addEventListener('change', () => location.reload());
 
     window.previousMonth = () => {
-      if (dayMode) { shiftDay(weekMode ? -WEEK_DAYS : -1); return; }
+      if (dayMode) { shiftDay(weekMode ? -WEEK_JUMP : -1); return; }
       currentDate.setDate(currentDate.getDate() - 7);
       renderCalendar();
     };
 
     window.nextMonth = () => {
-      if (dayMode) { shiftDay(weekMode ? WEEK_DAYS : 1); return; }
+      if (dayMode) { shiftDay(weekMode ? WEEK_JUMP : 1); return; }
       currentDate.setDate(currentDate.getDate() + 7);
       renderCalendar();
     };
@@ -2105,7 +2105,9 @@
     let dayDate = toLocalDateStr(new Date());
     // The Week tab shows five days from dayDate, which opens on today (her ask
     // 2026-12-15: days gone by are not needed, and five are wider than seven).
-    const WEEK_DAYS = 5;
+    // The arrows move three days, so one press back from today still shows today
+    // (her ask 2026-12-16).
+    const WEEK_DAYS = 5, WEEK_JUMP = 3;
     const daysFrom = day => Array.from({ length: WEEK_DAYS }, (_, i) => shiftDate(day, i));
     const viewDays = () => weekMode ? daysFrom(dayDate) : [dayDate];
     let notionState = 'loading';
@@ -2458,12 +2460,12 @@
       // and Paused cards dated in the days shown. Now, Today and Next cards
       // with no date show too (her asks 2026-12-13: a card moved to a later
       // date leaves this list; the Day list shows only that day). While Week
-      // starts today, unfinished cards from earlier days stay in the list, as
-      // those days are no longer on screen.
+      // shows today, unfinished cards from earlier days stay in the list, on
+      // screen or not.
       // Each column in the Board's order, so moving a card here moves it on
       // the Board too.
       const days = viewDays(), last = days[days.length - 1];
-      const first = weekMode && days[0] === toLocalDateStr(new Date()) ? '' : days[0];
+      const first = weekMode && days.includes(toLocalDateStr(new Date())) ? '' : days[0];
       const inWeek = c => dayOf(c) ? dayOf(c) >= first && dayOf(c) <= last : c.status !== 'Paused';
       const dayCards = (weekMode ? WEEK_COLUMNS : ['Now', 'Today'])
         .flatMap(st => columnOrder(boardCards.filter(c => c.status === st), st))
