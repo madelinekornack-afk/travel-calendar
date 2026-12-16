@@ -1661,13 +1661,13 @@
     mobileQuery.addEventListener('change', () => location.reload());
 
     window.previousMonth = () => {
-      if (dayMode) { shiftDay(weekMode ? -WEEK_JUMP : -1); return; }
+      if (dayMode) { shiftDay(-1); return; }
       currentDate.setDate(currentDate.getDate() - 7);
       renderCalendar();
     };
 
     window.nextMonth = () => {
-      if (dayMode) { shiftDay(weekMode ? WEEK_JUMP : 1); return; }
+      if (dayMode) { shiftDay(1); return; }
       currentDate.setDate(currentDate.getDate() + 7);
       renderCalendar();
     };
@@ -2110,9 +2110,9 @@
     let dayDate = toLocalDateStr(new Date());
     // The Week tab shows five days from dayDate, which opens on today (her ask
     // 2026-12-15: days gone by are not needed, and five are wider than seven).
-    // The arrows move three days, so one press back from today still shows today
-    // (her ask 2026-12-16).
-    const WEEK_DAYS = 5, WEEK_JUMP = 3;
+    // The arrows slide it one day, so a press back from today still shows today
+    // (her asks 2026-12-16: five days was too far, then three).
+    const WEEK_DAYS = 5;
     const daysFrom = day => Array.from({ length: WEEK_DAYS }, (_, i) => shiftDate(day, i));
     const viewDays = () => weekMode ? daysFrom(dayDate) : [dayDate];
     let notionState = 'loading';
@@ -2351,9 +2351,12 @@
         db.from('day_blocks').select('*').gte('day', first).lte('day', last).order('start_min'),
         db.from('trips').select('*').lte('start_date', last + 'T23:59:59').gte('end_date', first),
       ]);
-      let blocks = (b.data || []).map(x => ({ ...x, color: OLD_CLASSES[x.color] || x.color }));
-      if (!b.error) blocks = await seedDaily(db, days, blocks, t.error ? null : t.data || []);
-      if (seq !== loadSeq) return;   // a newer day or week was asked for meanwhile
+      const loaded = (b.data || []).map(x => ({ ...x, color: OLD_CLASSES[x.color] || x.color }));
+      const blocks = b.error ? loaded : await seedDaily(db, days, loaded, t.error ? null : t.data || []);
+      if (seq !== loadSeq) {   // a newer day or week was asked for meanwhile
+        if (blocks !== loaded) loadDay();   // its days may be among these, read before their daily blocks were in
+        return;
+      }
       if (b.error) console.error(b.error);
       if (t.error) console.error(t.error);
       dayBlocks = blocks;
@@ -2428,6 +2431,7 @@
     function shiftDay(n) {
       dayDate = shiftDate(dayDate, n);
       selectedCard = null;
+      if (weekMode) renderDay();   // four of the five days are here already; the new one fills in
       loadDay();
     }
 
