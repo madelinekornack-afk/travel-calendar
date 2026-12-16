@@ -447,12 +447,17 @@
     .dcard .bdate:hover { color: var(--ink); }
     .dcard.selected { box-shadow: 0 0 0 2px var(--ink); }
     .dcard .st { font-size: 10px; font-weight: 600; color: #4E8A5F; text-transform: uppercase; margin-right: 4px; }
-    /* Five groups (her ask 2026-12-14: fewer colors). Appointments are calendar
-       entries in solid dark yellow (--appt); anything out of the house is the
-       light yellow of the same hue. If one changes, change the other with it. */
+    /* Six groups (her ask 2026-12-14: fewer colors). Appointments are solid
+       dark yellow (--appt), as calendar entries and as a pick for a block or a
+       card (her ask 2026-12-16); anything out of the house is the light yellow
+       of the same hue. If one changes, change the other with it. */
     :is(.dcard, .dblock, .bcard, .sw).c-brown { background: #EDE2D5; border-color: #D3BFA8; }   /* Work */
     :is(.dcard, .dblock, .bcard, .sw).c-m { background: #E7EFE9; border-color: #CFDDD3; }       /* Maxinomics */
     :is(.dcard, .dblock, .bcard, .sw).c-ret { background: #F7F0DA; border-color: #E8DDB8; }     /* Out of the house */
+    :is(.dcard, .dblock, .bcard, .sw).c-appt { background: color-mix(in srgb, var(--appt) 92%, var(--paper)); border-color: transparent; }   /* Appointment: the same as .dblock.fixed */
+    .dblock.c-appt :is(.t, .when, .has-notes) { color: #fff; }
+    :is(.dcard, .bcard).c-appt { --muted: #4F4326; --accent: #7A2E16; }   /* small text stays readable on the dark yellow */
+    .dcard.c-appt .st { color: var(--muted); }
     :is(.dcard, .dblock, .bcard, .sw).c-me { background: var(--me-bg); border-color: var(--me-line); }   /* Maddy things */
     :is(.dcard, .dblock, .bcard, .sw).c-phil { background: #E3EDF4; border-color: #C9DBE7; }    /* Ask Phil */
     :is(.dcard, .dblock, .bcard, .sw).c-grey { background: #F4F1EC; border-color: #E6E0D6; }    /* Paused, Backlog */
@@ -2155,7 +2160,7 @@
     // 2026-12-14; picks of a color that is gone show as the group they meant
     // (OLD_PICKS for cards, OLD_CLASSES for blocks).
     const PICK_COLORS = [['brown', 'c-brown', 'Work'], ['green', 'c-m', 'Maxinomics'], ['yellow', 'c-ret', 'Out of the house'],
-                         ['pink', 'c-me', 'Maddy things'], ['blue', 'c-phil', 'Ask Phil']];
+                         ['gold', 'c-appt', 'Appointment'], ['pink', 'c-me', 'Maddy things'], ['blue', 'c-phil', 'Ask Phil']];
     const OLD_PICKS = { slate: 'green', teal: 'brown', orange: 'pink', red: 'pink', purple: 'pink' };
     const OLD_CLASSES = { 'c-slate': 'c-m', 'c-work': 'c-brown', 'c-orange': 'c-me', 'c-red': 'c-me', 'c-shop': 'c-me', 'c-wed': 'c-me' };
     const pickName = name => OLD_PICKS[name] || name || '';
