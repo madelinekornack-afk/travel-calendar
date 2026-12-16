@@ -463,17 +463,44 @@
     .sw.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); }
     .sw-auto { border: 1px dashed var(--line); background: #fff; color: var(--ink-soft); border-radius: 10px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
     .sw-auto.on { border: 1px solid var(--ink); color: var(--ink); }
-    .color-pop { position: fixed; z-index: 1500; width: 264px; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(46,42,38,.18); }
-    .pop-name { display: block; width: 100%; box-sizing: border-box; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 13px; color: var(--ink); background: #fff; }
-    .pop-name:focus { outline: none; border-color: var(--ink-soft); }
-    div.pop-name { cursor: text; overflow-wrap: anywhere; }
-    .color-pop .cp-tags { margin-bottom: 8px; }
+    /* The box for a new block, a block, or a card in the list (her ask
+       2026-12-15: "i want this to look nicer in general"). */
+    .color-pop { position: fixed; z-index: 1500; width: 352px; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 14px 16px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 48px rgba(46,42,38,.2), 0 2px 6px rgba(46,42,38,.07); font-size: 13px; }
     .color-pop[hidden] { display: none; }
-    .pop-dup { margin-top: 8px; border: 1px dashed var(--line); background: #fff; color: var(--ink-soft); border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
-    .pop-dup:hover { color: var(--ink); border-color: var(--muted); }
-    .pop-dup + .pop-dup { margin-left: 6px; }
-    .pop-meet { display: block; width: 100%; padding: 5px 10px; }
-    .pop-meet + .pop-dup { margin-left: 0; }
+    .pop-name { display: block; width: 100%; margin-bottom: 8px; border: none; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0 0 8px; font-family: var(--serif); font-size: 19px; font-weight: 500; line-height: 1.25; color: var(--ink); background: none; }
+    .pop-name:focus { outline: none; border-bottom-color: var(--ink); }
+    .pop-name::placeholder { color: var(--muted); }
+    .pop-name.need { border-bottom-color: var(--accent); }
+    div.pop-name { cursor: text; overflow-wrap: anywhere; }
+    .pop-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 11px; align-items: center; padding: 5px 0; }
+    .pop-row:has(> [data-slot]:empty) { display: none; }
+    .pop-row > svg { width: 16px; height: 16px; color: var(--muted); }
+    .pop-row.top { align-items: start; }
+    .pop-row.top > svg { margin-top: 8px; }
+    .color-pop .cp-tags { margin: 0; }
+    .color-pop .cp-tags button { padding: 3px 10px; border-radius: 6px; }
+    .pop-time { display: flex; align-items: center; gap: 5px; color: var(--ink-soft); white-space: nowrap; }
+    .pop-time .d { margin-right: 4px; color: var(--ink); }
+    .pop-time select { appearance: none; -webkit-appearance: none; field-sizing: content; min-width: 0; border: none; border-radius: 6px; padding: 4px 8px; background: var(--paper-dim); color: var(--ink); font: inherit; cursor: pointer; }
+    .pop-time [data-start] { flex: none; }
+    .pop-time select:hover { background: var(--line); }
+    .pop-notes { display: block; width: 100%; min-height: 34px; max-height: 150px; resize: none; border: 1px solid transparent; border-radius: 8px; padding: 7px 9px; background: var(--paper-dim); color: var(--ink); font: inherit; line-height: 1.45; }
+    .pop-notes:focus { outline: none; border-color: var(--muted); background: #fff; }
+    .pop-notes::placeholder { color: var(--muted); }
+    .pop-switch { display: flex; align-items: center; justify-content: space-between; width: 100%; border: none; background: none; padding: 3px 0; font: inherit; color: var(--ink); cursor: pointer; text-align: left; }
+    .pop-switch small { margin-left: 6px; font-size: 12px; color: var(--muted); }
+    .pop-switch i { flex: 0 0 auto; width: 32px; height: 18px; border-radius: 9px; background: #D8D1C5; position: relative; transition: background .15s; }
+    .pop-switch i::after { content: ''; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(46,42,38,.25); transition: transform .15s; }
+    .pop-switch[aria-checked="true"] i { background: #6C9B7D; }
+    .pop-switch[aria-checked="true"] i::after { transform: translateX(14px); }
+    .pop-switch:disabled { cursor: default; color: var(--muted); }
+    .pop-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+    .pop-foot button { border-radius: 8px; padding: 6px 14px; font-size: 13px; font-weight: 500; cursor: pointer; }
+    .pop-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-top: 11px; border-top: 1px solid var(--line); }
+    .pop-acts:empty { display: none; }
+    .pop-acts button { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: #fff; color: var(--ink-soft); font-size: 12px; cursor: pointer; }
+    .pop-acts button:hover { color: var(--ink); border-color: var(--muted); background: var(--paper-dim); }
+    .pop-acts .pop-meet { flex: 1 0 100%; }
     .day-add { width: 100%; border: 1px dashed var(--line); background: none; border-radius: 8px; padding: 7px; color: var(--ink-soft); cursor: pointer; font-size: 13px; }
     .day-add:hover { border-color: var(--muted); color: var(--ink); }
     .day-note { font-size: 12px; color: var(--ink-soft); line-height: 1.45; margin-top: 10px; }
@@ -530,6 +557,9 @@
     .dblock.dragging, .dcard.dragging { opacity: .85; box-shadow: 0 6px 16px rgba(0,0,0,.18); z-index: 50; pointer-events: none; }
     body.copying, body.copying * { cursor: copy !important; }
     .drag-ghost { position: fixed; z-index: 1000; pointer-events: none; width: 240px; opacity: .9; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
+    /* The block being added, shown where it will go while its box is open. */
+    .dblock.draft { pointer-events: none; border: 1.5px dashed var(--ink-soft); z-index: 5; padding-right: 8px; box-shadow: 0 4px 14px rgba(46,42,38,.14); }
+    .dblock .has-notes { display: inline-block; width: 10px; height: 10px; margin-left: 5px; vertical-align: -1px; color: var(--ink-soft); }
     .dblock.preview { pointer-events: none; border: 1.5px dashed var(--ink); background: rgba(255,255,255,.6); z-index: 5; padding-right: 8px; }
     .day-timeline { cursor: crosshair; }
     .day-drop-line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ink); z-index: 5; pointer-events: none; }
@@ -896,6 +926,9 @@
       .log-icon { font-size: 11px; }
       .log-icon small { font-size: 8px; }
       .modal-content { width: 95%; padding: 18px; }
+      /* Near the top, clear of the keyboard; 16px keeps a phone from zooming in. */
+      .color-pop { left: 8px !important; right: 8px; top: 56px !important; width: auto; max-height: calc(100dvh - 72px); }
+      .pop-notes, .pop-time select { font-size: 16px; }
     }
   </style>
 </head>
@@ -1031,7 +1064,7 @@
   </div>
 
   <div class="datepop" id="datePop" hidden></div>
-  <div class="color-pop" id="colorPop" hidden></div>
+  <div class="color-pop" id="colorPop" role="dialog" aria-label="Block" hidden></div>
 
   <div class="toast" id="toast" hidden><span id="toastText"></span><button id="toastUndo" type="button">Undo</button></div>
 
@@ -2124,12 +2157,13 @@
     const OLD_PICKS = { slate: 'green', teal: 'brown', orange: 'pink', red: 'pink', purple: 'pink' };
     const OLD_CLASSES = { 'c-slate': 'c-m', 'c-work': 'c-brown', 'c-orange': 'c-me', 'c-red': 'c-me', 'c-shop': 'c-me', 'c-wed': 'c-me' };
     const pickName = name => OLD_PICKS[name] || name || '';
+    const colorName = cls => (PICK_COLORS.find(([, c]) => c === cls) || [''])[0];
     const pickedClass = name => (PICK_COLORS.find(([n]) => n === pickName(name)) || [])[1] || '';
     // A Paused card is always grey, whatever color was picked (her ask
     // 2026-12-13); its pick shows again when it leaves Paused.
     const boardColor = c => c.status === 'Paused' ? 'c-grey' : pickedClass(c.color) || (COLOR_RULES.find(([test]) => test(c)) || [, ''])[1];
     const cardColor = (title, tags = [], color) => boardColor({ title, tags, color });
-    const ownColor = title => /^work\b/i.test(title.trim()) ? 'c-brown' : cardColor(title.trim());
+    const ownColor = (title, tags = []) => /^work\b/i.test(title.trim()) ? 'c-brown' : cardColor(title.trim(), tags);
     const fmtMin = m => {
       const h = Math.floor(m / 60) % 24, mm = m % 60;
       return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''}${h < 12 ? 'am' : 'pm'}`;
@@ -2452,6 +2486,7 @@
 
     function renderDay() {
       if (!dayMode) return;
+      if (dd && dd.live) { dayDirty = true; return; }   // redraws after the drag
       renderDayTitle();
       renderDaySide();
       renderBoard();
@@ -2490,6 +2525,7 @@
         const all = [
           ...entries.get(day).timed.map(t => ({ fixed: t, s: Math.max(DAY_START, t.start), e: Math.min(DAY_END, t.end) })).filter(i => i.e > DAY_START),
           ...dayBlocks.filter(b => b.day === day).map(b => ({ block: b, s: b.start_min, e: b.end_min })),
+          ...(draft && draft.day === day ? [draftBlock()] : []).map(b => ({ block: b, s: b.start_min, e: b.end_min })),
         ].sort((a, b) => a.s - b.s || b.e - a.e);
         all.forEach(i => { const w = i.block && workOver(i.block); i.host = w ? all.find(x => x.block === w) : null; });
         const items = all.filter(i => !i.host);
@@ -2534,10 +2570,17 @@
         all.filter(i => i.block).sort((a, b) => !!a.host - !!b.host).forEach(i => {
           const b = i.block;
           const h = (b.end_min - b.start_min) * pxPerMin - 2, short = h < 24;
+          const when = h > 30 ? `<div class="when">${fmtMin(b.start_min)}–${fmtMin(b.end_min)}</div>` : '';
+          const look = `${b.color || ''} ${short ? 'short' : ''} ${i.host ? 'inside' : ''}`, box = `${pos(i)};height:${h}px`;
+          if (b.id === 'draft') {
+            col += `<div class="dblock draft ${look}" style="${box}"><div class="t">${escapeHtml(b.title)}</div>${when}</div>`;
+            return;
+          }
+          const notes = !b.notion_id && b.notes || '';   // a card's notes are on the card
           col += `
-            <div class="dblock ${b.color || ''} ${b.done ? 'done' : ''} ${short ? 'short' : ''} ${b.notion_id ? 'linked' : ''} ${i.host ? 'inside' : ''}" data-block="${b.id}" style="${pos(i)};height:${h}px" title="${escapeHtml(b.title)}">
-              <div class="t">${nameHtml(b.title)}</div>
-              ${h > 30 ? `<div class="when">${fmtMin(b.start_min)}–${fmtMin(b.end_min)}</div>` : ''}
+            <div class="dblock ${look} ${b.done ? 'done' : ''} ${b.notion_id ? 'linked' : ''}" data-block="${b.id}" style="${box}" title="${escapeHtml(b.title + (notes && '\n\n' + notes))}">
+              <div class="t">${nameHtml(b.title)}${notes ? POP_ICONS.notes.replace('<svg', '<svg class="has-notes"') : ''}</div>
+              ${when}
               <div class="acts">
                 <button data-act="done" title="${b.done ? 'Show it again' : 'Fade this block'}">✓</button>
                 <button data-act="remove" title="Take off the timeline">×</button>
@@ -2554,6 +2597,7 @@
       });
       tl.innerHTML = html;
       tl.style.height = (DAY_END - DAY_START) * pxPerMin + 'px';
+      refreshColorPop();
     }
 
     function minuteAt(clientY) {
@@ -2634,7 +2678,8 @@
     // by name and color, but the card stays in the list and keeps its date.
     const holds = b => b.notion_id && !b.part;
 
-    // Put a new block on the timeline. It shows at once, then saves.
+    // Put a new block on the timeline. It shows at once, then saves. Returns
+    // the saved block, or null.
     async function addBlock(row, label) {
       const temp = { ...row, id: 'tmp-' + Date.now(), done: false };
       dayBlocks.push(temp);
@@ -2649,6 +2694,7 @@
         await writeBlock(db => db.from('day_blocks').delete().eq('id', temp.id).select(), 'undo it');
       });
       await saved;
+      return isTmp(temp.id) ? null : temp;
     }
 
     async function placeCard(cardId, startMin, day = dayDate, part = false) {
@@ -2679,7 +2725,7 @@
 
     // Put a block that was taken off back where it was.
     async function bringBlock(b) {
-      const row = Object.fromEntries(['id', 'day', 'notion_id', 'title', 'color', 'start_min', 'end_min', 'done', 'lane', 'part']
+      const row = Object.fromEntries(['id', 'day', 'notion_id', 'title', 'color', 'start_min', 'end_min', 'done', 'lane', 'part', 'tags', 'notes']
         .filter(k => b[k] !== undefined).map(k => [k, b[k]]));
       if (!dayBlocks.some(x => x.id === row.id)) dayBlocks.push({ ...row });
       renderDay();
@@ -2703,17 +2749,37 @@
       return m ? +m[1] : null;
     }
 
-    async function createOwnBlock(start, end, day = dayDate, color = null) {
-      const raw = (prompt(`What is it? Add a length to change ${fmtMin(start)}–${fmtMin(end)}, like "Meditate 20m" or "Gimbal 2h".`) || '').trim();
-      if (!raw) { renderDay(); return; }
-      // A length at the end of the name sets how long it is.
-      let title = raw;
-      const tail = raw.match(/^(.*\S)\s+(\d+(?:\.\d+)?\s*(?:h|hr|hrs|hour|hours)(?:\s*\d+\s*(?:m|min|mins)?)?|\d+\s*(?:m|min|mins|minutes))$/i);
-      if (tail) {
-        const len = parseLength(tail[2]);
-        if (len >= 5) { title = tail[1]; end = Math.min(DAY_END, start + len); }
-      }
-      await addBlock({ day, title, color: color || ownColor(title), start_min: start, end_min: end }, 'add it');
+    // A new block is a draft while its box is open: it shows on the timeline,
+    // in its color, and nothing saves until Add, Enter in the name, or a click
+    // away (her ask 2026-12-15: tags, notes and Add to Board while adding one,
+    // in place of the browser's plain prompt). `color` is a class once she
+    // picks one; until then the name and tags decide.
+    let draft = null;   // { day, start_min, end_min, title, tags, notes, color, board, at }
+    function newBlock(start, end, day, color) {
+      closeColorPop(true);
+      if (colorFor) return;   // notes with no name yet: that box stays open
+      draft = { day, start_min: start, end_min: end, title: '', tags: [], notes: '', color, board: false, at: Date.now() };
+      renderDay();
+      const el = document.querySelector('.dblock.draft');
+      if (!el) { draft = null; return; }
+      const r = el.getBoundingClientRect();
+      openColorPop(draft, r.left + r.width / 2, r.bottom, r);
+    }
+    // The draft as it will be saved. A length at the end of its name sets how
+    // long it is: "Meditate 20m", "Gimbal 2h".
+    function draftBlock() {
+      let title = draft.title.trim(), { end_min } = draft;
+      const tail = title.match(/^(.*\S)\s+(\d+(?:\.\d+)?\s*(?:h|hr|hrs|hour|hours)(?:\s*\d+\s*(?:m|min|mins)?)?|\d+\s*(?:m|min|mins|minutes))$/i);
+      const len = tail ? parseLength(tail[2]) : 0;
+      if (len >= 5) { title = tail[1]; end_min = Math.min(DAY_END, draft.start_min + len); }
+      return { id: 'draft', day: draft.day, title: title || 'New', color: draft.color ?? ownColor(title, draft.tags),
+               start_min: draft.start_min, end_min, tags: draft.tags, notes: draft.notes.trim() };
+    }
+    async function addDraft() {
+      const { id, ...row } = draftBlock(), { board } = draft, t = turn;
+      draft = null;
+      const b = await addBlock(row, 'add it');
+      if (b && board && canUndo(t) && notionReady()) addBlockToBoard(b, t);
     }
 
     // A copy of a block, same name, color and length, on the calendar only
@@ -2724,30 +2790,32 @@
       const len = b.end_min - b.start_min;
       start = clampStart(start, len);
       await addBlock({ day, title: card ? card.title : b.title, color: card ? cardColor(card.title, card.tags, card.color) : b.color || '',
-                       start_min: start, end_min: start + len }, 'copy it');
+                       start_min: start, end_min: start + len, tags: (card || b).tags || [], notes: card ? '' : b.notes || '' }, 'copy it');
     }
 
     // A block she added becomes a card on the Board only when she asks, with
-    // Add to Board in the box a click opens (her ask 2026-12-14: "I dont want
-    // every card to be on the kanban"). The card takes the block's name, its
-    // day and the color she picked; the block becomes that card's block. A
+    // Add to Board in its box (her ask 2026-12-14: "I dont want every card to
+    // be on the kanban"). The card takes the block's name, day, tags, notes
+    // and the color she picked; the block becomes that card's block. A
     // block on today goes to Today, a later one to Next. A block on an
     // earlier day has no button: no open card gets a past date.
     const canAddToBoard = b => !b.notion_id && !isTmp(b.id) && notionState === 'ok' && b.day >= toLocalDateStr(new Date());
-    async function addBlockToBoard(b) {
+    const boardColumnFor = day => day === toLocalDateStr(new Date()) ? 'Today' : 'Next';
+    async function addBlockToBoard(b, t = turn) {
       if (!canAddToBoard(b) || !notionReady()) return;
-      const status = b.day === toLocalDateStr(new Date()) ? 'Today' : 'Next', t = turn;
-      const card = await cardFromBlock(b, status, b.day);
+      const status = boardColumnFor(b.day);
+      const card = await cardFromBlock(b, status, b.day, t);
       if (!card || !canUndo(t)) return;   // Notion said no, or she undid it already
       updateBlock(dayBlocks.find(x => x.id === b.id) || b, { notion_id: card.id }, t);   // the list may have reloaded meanwhile
       showMessage(`Added to the Board, in ${status}.`, 'success');
     }
     // A Notion card made from a block she added: its name, `day`, `status`,
-    // and the color she picked. Returns the card, or null if Notion said no.
-    function cardFromBlock(b, status, day) {
-      const pick = (PICK_COLORS.find(([, cls]) => cls === b.color) || [])[0];
-      const color = pick && pickedClass(pick) !== cardColor(b.title) ? pick : undefined;   // the rules already give it this color
-      return makeCard(status, b.title, { day, color });
+    // tags, notes, and the color she picked. Returns the card, or null if
+    // Notion said no.
+    function cardFromBlock(b, status, day, t = turn) {
+      const pick = colorName(b.color), tags = b.tags || [];
+      const color = pick && b.color !== cardColor(b.title, tags) ? pick : undefined;   // the rules already give it this color
+      return makeCard(status, b.title, { day, color, tags, notes: b.notes }, t);
     }
 
     // Drag a block off the timeline onto the To do list (her ask 2026-12-14,
@@ -3011,19 +3079,22 @@
       if (notionReady()) makeCard(status, title, { rich, day }, {});
     }
     // Returns the card once Notion has made it, or null.
-    function makeCard(status, title, { rich, day, color }, t = turn) {
-      const temp = { id: 'tmp-' + Date.now(), title, rich: rich || undefined, status, date: day, tags: [], color };
+    function makeCard(status, title, { rich, day, color, tags = [], notes = '' }, t = turn) {
+      const temp = { id: 'tmp-' + Date.now(), title, rich: rich || undefined, status, date: day, tags, color };
       boardCards.push(temp);
       sortByDate();
       redrawCards();
       const made = boardWrite({ action: 'create', status, title }, 'add it',
         () => { boardCards = boardCards.filter(x => x !== temp); redrawCards(); }).then(r => {
         if (!r || !r.card) return null;
-        Object.assign(temp, r.card, { date: day, rich: rich || undefined, color });
+        Object.assign(temp, r.card, { date: day, rich: rich || undefined, color, tags });
         redrawCards();
         if (rich) boardWrite({ action: 'rename', id: temp.id, title, rich }, 'bold the name');
         boardWrite({ action: 'schedule', id: temp.id, day }, 'date it');
         if (color) boardWrite({ action: 'color', id: temp.id, color }, 'set its color');
+        if (tags.length) boardWrite({ action: 'tags', id: temp.id, tags }, 'set its tags');
+        const lines = notes.split('\n').filter(l => l.trim()).map((text, i) => ({ k: 'n' + i, id: null, kind: 'text', text: text.trim(), rich: null, checked: false, depth: 0 }));
+        if (lines.length) boardWrite({ action: 'set_notes', id: temp.id, lines }, 'save its notes');
         return temp;
       });
       remember(title, async () => {
@@ -3855,6 +3926,7 @@
       clearTimeout(notes.timer);
       notes = { cardId: id, state: 'loading', lines: [blankNote()], dirty: false, saving: false, timer: null };
       try {
+        await cardChain[id];   // a card just made from a block may still be getting its notes
         const res = await callNotion({ action: 'notes', id });
         if (notes.cardId !== id || notes.dirty) return;
         if (!Array.isArray(res.notes)) throw new Error(res.error || 'no notes');
@@ -4304,7 +4376,7 @@
     // Dragging: cards onto the timeline, blocks up and down (or off the
     // timeline to take them off), and a block's bottom edge to resize.
     // Mouse drags start after a small move; touch needs a long press.
-    let dd = null;
+    let dd = null, dayDirty = false;   // dayDirty: the timeline changed during a drag
     document.getElementById('dayView').addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('button, input, form, a, [contenteditable="true"]')) return;
       const card = e.target.closest('.dcard, .bcard[data-card]');
@@ -4321,9 +4393,9 @@
         return;
       }
       // Press on an empty spot and drag down to draw a new block.
-      if (!card && !blockEl && e.target.closest('#dayTimeline')) {
+      if (!card && !blockEl && e.target.closest('#dayTimeline, .day-col')) {   // the column may be off the page: closing a box redraws it
         const start = Math.max(DAY_START, Math.min(DAY_END - SNAP, Math.floor(minuteAt(e.clientY) / SNAP) * SNAP));
-        dd = { kind: 'create', day: timelineDayAt(e.clientX), startMin: start, x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse' };
+        dd = { kind: 'create', day: timelineDayAt(e.clientX), startMin: start, closing: popPress, x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse' };
         if (dd.touch) dd.timer = setTimeout(() => dayDragStart(), 300);
         return;
       }
@@ -4348,6 +4420,9 @@
     function dayDragStart() {
       if (!dd) return;
       dd.live = true;
+      // The press may have closed a box and redrawn the timeline under it.
+      if (dd.el && !dd.el.isConnected && (dd.block || dd.trip))
+        dd.el = document.querySelector(dd.trip ? `.dblock[data-trip="${dd.trip.id}"]` : `.dblock[data-block="${dd.block.id}"]`) || dd.el;
       if (dd.kind === 'create') {
         const p = document.createElement('div');
         p.className = 'dblock preview';
@@ -4390,6 +4465,7 @@
       dd = null;
       if (boardDirty) { boardDirty = false; renderBoard(); }
       if (sideDirty) { sideDirty = false; renderDaySide(); }
+      if (dayDirty) { dayDirty = false; renderDay(); }
     }
     // The board column (or the Done zone) under the pointer while a card drags.
     const columnAt = (x, y) => {
@@ -4501,7 +4577,8 @@
         dayDragEnd();
         // A plain click with a card picked places that card (the click handler does it).
         if (!d.live && selectedCard) return;
-        setTimeout(() => createOwnBlock(s, e2, d.day), 0);
+        if (!d.live && d.closing) return;   // the click only closed the box that was open
+        setTimeout(() => newBlock(s, e2, d.day), 0);
         return;
       }
       const onBoard = d.kind === 'card' && d.el.classList.contains('bcard');
@@ -4569,40 +4646,95 @@
       if (!saved) { t.name = old; if (listed) listed.name = old; renderDay(); }
     }
 
-    // Click a block to rename it or pick its color. A card's block renames
-    // and recolors the card in Notion (her ask 2026-12-13); a block she added
-    // keeps its own name and color in the calendar. Enter or a click away
-    // saves the name; Esc leaves it as it was.
-    // A click on a card in the Day or Week list opens the same box under the
-    // card, with its tags too (her ask 2026-12-13: "I just click it for the
-    // color options like I do other places"). Its name is typed there, and
-    // Cmd+B bolds, as in the card panel.
+    // One box for a new block, a block on the timeline, and a card in the Day
+    // or Week list: name, time, tags, color, notes (her asks 2026-12-13 and
+    // 15). A block she added keeps these in the calendar; for a card, and a
+    // card's block, they are the card's, in Notion. A change saves as it is
+    // made; the name and notes save when the box closes. Enter in the name or
+    // a click away closes it. Esc leaves the name as it was and keeps the
+    // notes; on a new block it adds nothing.
     const colorPop = document.getElementById('colorPop');
-    let colorTimer = null, colorFor = null;   // a block, or { notion_id, list: true } for a list card
-    // In the Work block's box: a meeting inside it, at the time she clicked
-    // (her ask 2026-12-15).
-    function meetingButton(b, y) {
-      const at = Math.max(b.start_min, Math.min(b.end_min - DEFAULT_LEN, Math.floor(minuteAt(y) / SNAP) * SNAP));
-      return `<button type="button" class="pop-dup pop-meet" data-meet="${at}" title="It goes inside Work; drag it to move it">+ Add a meeting at ${fmtMin(at)}</button>`;
+    let colorTimer = null, colorFor = null;   // a block, the draft, or { notion_id, list: true } for a list card
+    let popPress = false;                     // this press is outside an open box, so it closes it
+    const popIcon = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    const POP_ICONS = {
+      time: popIcon('<circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.5"/>'),
+      tags: popIcon('<path d="M2.5 3.2v4.1l6 6 4.8-4.8-6-6H3.2a.7.7 0 0 0-.7.7z"/><circle cx="5.3" cy="5.3" r=".6"/>'),
+      color: popIcon('<path d="M8 2.2s4.2 4.3 4.2 7.2a4.2 4.2 0 0 1-8.4 0C3.8 6.5 8 2.2 8 2.2z"/>'),
+      notes: popIcon('<path d="M2.8 4h10.4M2.8 8h10.4M2.8 12h6"/>'),
+      board: popIcon('<rect x="2.2" y="2.8" width="3.2" height="10.4" rx="1"/><rect x="6.4" y="2.8" width="3.2" height="6.6" rx="1"/><rect x="10.6" y="2.8" width="3.2" height="8.6" rx="1"/>'),
+    };
+    // The block in the box as it is now (the list may have reloaded), and its card.
+    const popBlock = () => colorFor === draft || colorFor.list ? colorFor : dayBlocks.find(x => x.id === colorFor.id) || colorFor;
+    const popCard = () => colorFor.notion_id && boardCards.find(c => c.id === colorFor.notion_id);
+
+    function timeFields(b) {
+      const len = b.end_min - b.start_min, most = DAY_END - b.start_min;
+      const starts = [], lens = [5, 10, 15, 20, 25, 30];
+      for (let m = DAY_START; m < DAY_END; m += SNAP) starts.push(m);
+      for (let m = 45; m <= most; m += SNAP) lens.push(m);
+      const sorted = (list, now) => [...new Set([...list, now])].sort((x, y) => x - y);
+      const long = n => [n >= 60 && `${Math.floor(n / 60)}h`, n % 60 && `${n % 60}m`].filter(Boolean).join(' ');
+      const option = (value, label, on) => `<option value="${value}"${on ? ' selected' : ''}>${label}</option>`;
+      return `<span class="d">${new Date(b.day + 'T12:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+        <select data-start aria-label="Starts">${sorted(starts, b.start_min).map(m => option(m, fmtMin(m), m === b.start_min)).join('')}</select>–
+        <select data-end aria-label="Ends">${sorted(lens.filter(n => n <= most), len).map(n => option(b.start_min + n, `${fmtMin(b.start_min + n)} (${long(n)})`, n === len)).join('')}</select>`;
     }
-    function openColorPop(b, x, y, yAbove = y) {
+    // The switch on a new block. A block on a day gone by has none.
+    function boardSwitch() {
+      if (draft.day < toLocalDateStr(new Date())) return '';
+      const ok = notionState === 'ok';
+      const where = ok ? `in ${boardColumnFor(draft.day)}` : notionState === 'loading' ? 'Loading Notion…' : notionState === 'error' ? 'Notion is not answering' : 'Notion is not connected';
+      return `<button type="button" class="pop-switch" role="switch" aria-checked="${draft.board && ok}" data-board ${ok ? '' : 'disabled'}><span>Add to Board<small>${where}</small></span><i></i></button>`;
+    }
+    // Buttons under a block or a card. In Work's box: a meeting inside it, at
+    // the time she clicked (her ask 2026-12-15).
+    function popActs(b, card) {
+      const list = [];
+      if (!b.list && isWork(b)) {
+        const at = Math.max(b.start_min, Math.min(b.end_min - DEFAULT_LEN, colorFor.clicked));
+        list.push(`<button type="button" class="pop-meet" data-meet="${at}" title="It goes inside Work; drag it to move it">+ Add a meeting at ${fmtMin(at)}</button>`);
+      }
+      if (card) list.push('<button type="button" data-open-card title="Open the card">Notes and checklist</button>');
+      if (!b.list) list.push('<button type="button" data-dup title="Add a copy right after it, on the calendar only">Duplicate</button>');
+      if (!b.list && canAddToBoard(b)) list.push('<button type="button" data-to-board title="Make it a card on the Board too">Add to Board</button>');
+      if (!b.list && card && card.status !== 'Done') list.push('<button type="button" data-card-done title="Move the card to Done on the Board, and fade the block">Done on Board</button>');
+      return list.join('');
+    }
+
+    // Opens the box by the pointer, or beside the block on the Week tab. `r`
+    // is the place to keep clear: a new block, or a card in the list.
+    function openColorPop(b, x, y, r = null) {
+      if (colorFor && colorFor !== b) { closeColorPop(true); if (colorFor) return; }
       const card = b.notion_id && boardCards.find(c => c.id === b.notion_id);
       if (b.notion_id && !card) return;
       colorFor = b;
-      const current = card ? card.color || '' : (PICK_COLORS.find(([, cls]) => cls === b.color) || [''])[0];
+      if (!b.list && b !== draft) b.clicked = Math.floor(minuteAt(y) / SNAP) * SNAP;
+      const row = (icon, html, cls = '') => `<div class="pop-row ${cls}">${POP_ICONS[icon]}${html}</div>`;
+      const slot = name => `<div data-slot="${name}"${name === 'time' ? ' class="pop-time"' : ''}></div>`;
       colorPop.innerHTML = (b.list
-        ? `<div class="pop-name" contenteditable="true" role="textbox" aria-label="Name">${nameHtml(card.title, card.rich)}</div>${tagChips(card)}`
-        : `<input class="pop-name" type="text" aria-label="Name" value="${escapeHtml(card ? card.title : b.title)}">`)
-        + `<div class="pop-colors">${colorChoices(current, card ? 'Auto' : 'None')}</div>`
-        + (!b.list && isWork(b) ? meetingButton(b, y) : '')
-        + (b.list ? '' : '<button type="button" class="pop-dup" data-dup title="Add a copy right after it, on the calendar only">Duplicate</button>')
-        + (!b.list && canAddToBoard(b) ? '<button type="button" class="pop-dup" data-to-board title="Make it a card on the Board too">Add to Board</button>' : '')
-        + (!b.list && card && card.status !== 'Done' ? '<button type="button" class="pop-dup" data-card-done title="Move the card to Done on the Board, and fade the block">Done on Board</button>' : '');
+        ? `<div class="pop-name" contenteditable="true" role="textbox" aria-label="Name">${nameHtml(card.title, card.rich)}</div>`
+        : `<input class="pop-name" type="text" aria-label="Name" autocomplete="off" placeholder="What is it?" value="${escapeHtml(card ? card.title : b.title)}">`)
+        + (b.list ? '' : row('time', slot('time')))
+        + row('tags', slot('tags'))
+        + row('color', '<div data-slot="colors" class="pop-colors" aria-label="Color"></div>')
+        + (card ? '' : row('notes', `<textarea class="pop-notes" rows="1" aria-label="Notes" placeholder="Add notes">${escapeHtml(b.notes || '')}</textarea>`, 'top'))
+        + (b === draft
+          ? row('board', slot('board')) + '<div class="pop-foot"><button type="button" class="btn-secondary" data-cancel>Cancel</button><button type="button" class="btn-primary" data-add>Add</button></div>'
+          : '<div class="pop-acts" data-slot="acts"></div>');
+      refreshColorPop();
       colorPop.hidden = false;
-      const w = colorPop.offsetWidth, h = colorPop.offsetHeight;
-      colorPop.style.left = Math.min(Math.max(8, x - w / 2), innerWidth - w - 8) + 'px';
-      colorPop.style.top = (y + 12 + h > innerHeight - 8 ? Math.max(8, yAbove - h - 12) : y + 12) + 'px';
-      if (isMobile) return;
+      colorPop.scrollTop = 0;
+      fitNotes();
+      const w = colorPop.offsetWidth, h = colorPop.offsetHeight, gap = 10;
+      const el = weekMode && !b.list && (r || document.querySelector(`.dblock[data-block="${b.id}"]`)?.getBoundingClientRect());
+      let left = x - w / 2, top = (r ? r.bottom - gap : y) + gap + 2;
+      if (el && el.right + gap + w <= innerWidth - 8) { left = el.right + gap; top = (r ? r.top : y - 40); }
+      else if (el && el.left - gap - w >= 8) { left = el.left - gap - w; top = (r ? r.top : y - 40); }
+      else if (top + h > innerHeight - 8) top = (r ? r.top + gap : y) - gap - 2 - h;
+      colorPop.style.left = Math.min(Math.max(8, left), innerWidth - w - 8) + 'px';
+      colorPop.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px';
+      if (isMobile && b !== draft) return;
       const input = colorPop.querySelector('.pop-name');
       input.focus();
       if (b.list) setSel(input, input.textContent.length);
@@ -4612,101 +4744,157 @@
       const el = dayCardsEl.querySelector(`.dcard[data-card="${id}"]`);
       if (!el || !notionReady()) return;
       const r = el.getBoundingClientRect();
-      openColorPop({ notion_id: id, list: true }, r.left + r.width / 2, r.bottom - 6, r.top + 6);
+      openColorPop({ notion_id: id, list: true }, r.left + r.width / 2, r.bottom, r);
     }
-    // Keep an open box in step with its card: tags or color changed (here,
-    // in Notion, or put back after a failed save), or the card is gone.
+    // The notes field grows with its text; the box moves up if it would leave the screen.
+    function fitNotes() {
+      const n = colorPop.querySelector('.pop-notes');
+      if (!n) return;
+      n.style.height = 'auto';
+      n.style.height = Math.min(150, n.scrollHeight + 2) + 'px';
+      const over = colorPop.getBoundingClientRect().bottom - (innerHeight - 8);
+      if (over > 0) colorPop.style.top = Math.max(8, parseFloat(colorPop.style.top) - over) + 'px';
+    }
+    // Keep an open box in step with its block or card: changed here, in
+    // Notion, or put back by an undo or a failed save; or the card is gone.
+    // A part that is the same is left alone, so a click on it is not lost.
     function refreshColorPop() {
-      if (!colorFor || !colorFor.list) return;
-      const card = boardCards.find(c => c.id === colorFor.notion_id);
-      if (!card) { closeColorPop(false); return; }
-      const tags = colorPop.querySelector('.cp-tags');
-      if (tags) tags.outerHTML = tagChips(card);
-      colorPop.querySelector('.pop-colors').innerHTML = colorChoices(card.color || '', 'Auto');
+      if (!colorFor) return;
+      const b = popBlock(), card = popCard();
+      if (b.notion_id && !card) { closeColorPop(false); return; }
+      const now = b === draft ? draftBlock() : b;
+      const fill = (name, html) => {
+        const el = colorPop.querySelector(`[data-slot="${name}"]`);
+        if (el && el.shown !== html) { el.innerHTML = el.shown = html; }
+      };
+      if (!b.list) fill('time', timeFields(now));
+      fill('tags', tagChips(card || now));
+      fill('colors', card ? colorChoices(card.color || '', 'Auto') : colorChoices(colorName(now.color), 'None'));
+      if (b === draft) fill('board', boardSwitch()); else fill('acts', popActs(b, card));
     }
-    // Close it; `save` keeps a changed name.
+    // Close it; `save` keeps a changed name, or adds the new block. A new
+    // block with notes and no name stays open, so the notes are not lost.
     function closeColorPop(save) {
-      const b = colorFor, input = colorPop.querySelector('.pop-name');
+      if (!colorFor) return;
+      const b = popBlock(), card = popCard(), input = colorPop.querySelector('.pop-name');
+      if (b === draft) {
+        if (save && !draft.title.trim() && draft.notes.trim()) {
+          input.classList.add('need');
+          setTimeout(() => input.focus(), 0);
+          return;
+        }
+        colorFor = null;
+        colorPop.hidden = true;
+        if (save && draft.title.trim()) addDraft();
+        else { draft = null; renderDay(); }
+        return;
+      }
       colorFor = null;
       colorPop.hidden = true;
-      if (!save || !b || !input) return;
-      if (b.list) { renameCard(b.notion_id, readLine(input)); return; }   // an empty or unchanged name is left alone
-      const title = input.value.trim();
-      const card = b.notion_id && boardCards.find(c => c.id === b.notion_id);
-      if (!title || title === (card ? card.title : b.title)) return;
-      if (card) renameCard(card.id, { text: title });
-      else updateBlock(dayBlocks.find(x => x.id === b.id) || b, { title });   // the list may have reloaded meanwhile
+      if (b.list) { if (save) renameCard(b.notion_id, readLine(input)); return; }   // an empty or unchanged name is left alone
+      const title = save && input.value.trim();
+      if (card) { if (title && title !== card.title) renameCard(card.id, { text: title }); return; }
+      const notes = colorPop.querySelector('.pop-notes').value.trim();
+      const change = { ...(title && title !== b.title ? { title } : {}), ...(notes !== (b.notes || '') ? { notes } : {}) };
+      if (Object.keys(change).length) updateBlock(b, change);
     }
     colorPop.addEventListener('click', (e) => {
-      const tg = e.target.closest('[data-tag]');
-      if (tg && colorFor && colorFor.list) { toggleTag(colorFor.notion_id, tg.dataset.tag); return; }   // the box stays open
-      if (e.target.closest('[data-dup]') && colorFor && !colorFor.list) {
-        const b = colorFor;
+      if (!colorFor) return;
+      const on = sel => e.target.closest(sel), b = popBlock(), card = popCard();
+      const tag = on('[data-tag]')?.dataset.tag, color = on('[data-color]')?.dataset.color;
+      if (tag) {
+        if (card) { toggleTag(card.id, tag); return; }
+        const had = b.tags || [], tags = had.includes(tag) ? had.filter(t => t !== tag) : [...had, tag];
+        if (b === draft) { draft.tags = tags; renderDay(); return; }
+        // Its color follows the tag, unless she picked another one.
+        updateBlock(b, { tags, ...((b.color || '') === ownColor(b.title, had) ? { color: ownColor(b.title, tags) } : {}) });
+      } else if (color !== undefined) {
+        if (card) setCardColor(card.id, color);
+        else if (b === draft) { draft.color = pickedClass(color); renderDay(); }
+        else if ((b.color || '') !== pickedClass(color)) updateBlock(b, { color: pickedClass(color) });
+      } else if (on('[data-board]')) {
+        draft.board = !draft.board;
+        refreshColorPop();
+        colorPop.querySelector('[data-board]').focus();
+      } else if (on('[data-cancel]')) closeColorPop(false);
+      else if (on('[data-add]')) {
+        if (draft.title.trim()) { closeColorPop(true); return; }
+        const input = colorPop.querySelector('.pop-name');
+        input.classList.add('need');
+        input.focus();
+      } else if (on('[data-open-card]')) {
+        closeColorPop(true);
+        openCardPanel(card.id);
+      } else if (on('[data-dup]')) {
         closeColorPop(true);   // keeps a name typed first
-        const cur = dayBlocks.find(x => x.id === b.id) || b;
-        duplicateBlock(cur, cur.day, cur.end_min);   // right after it
-        return;
-      }
+        duplicateBlock(b, b.day, b.end_min);   // right after it
       // The ✓ on a block only fades it, since a card can take several blocks;
       // this finishes the card too (her ask 2026-12-14). Its toast has Undo.
-      if (e.target.closest('[data-card-done]') && colorFor && !colorFor.list) {
-        const id = colorFor.notion_id;
+      } else if (on('[data-card-done]')) {
         closeColorPop(true);
-        moveCard(id, 'Done');
-        return;
-      }
-      const meet = e.target.closest('[data-meet]');
-      if (meet && colorFor) {
-        const at = +meet.dataset.meet, { day } = colorFor;
+        moveCard(card.id, 'Done');
+      } else if (on('[data-meet]')) {
+        const at = +on('[data-meet]').dataset.meet;
         closeColorPop(true);
-        setTimeout(() => createOwnBlock(at, at + DEFAULT_LEN, day, 'c-brown'), 0);
-        return;
+        newBlock(at, at + DEFAULT_LEN, b.day, 'c-brown');
+      } else if (on('[data-to-board]')) {
+        closeColorPop(true);   // a name or notes typed first go to the card too
+        addBlockToBoard(b);
       }
-      if (e.target.closest('[data-to-board]') && colorFor && !colorFor.list) {
-        const b = colorFor;
-        closeColorPop(true);   // a name typed first goes to the card too
-        addBlockToBoard(dayBlocks.find(x => x.id === b.id) || b);
-        return;
-      }
-      const co = e.target.closest('[data-color]');
-      if (!co || !colorFor) return;
-      const b = colorFor, name = co.dataset.color;
-      closeColorPop(true);
-      if (b.notion_id) setCardColor(b.notion_id, name);
-      else if ((b.color || '') !== pickedClass(name)) updateBlock(b, { color: pickedClass(name) });
+    });
+    colorPop.addEventListener('input', (e) => {
+      if (!colorFor) return;
+      if (e.target.matches('.pop-notes')) { if (colorFor === draft) draft.notes = e.target.value; fitNotes(); }
+      else if (e.target.matches('.pop-name') && colorFor === draft) { draft.title = e.target.value; e.target.classList.remove('need'); renderDay(); }
+    });
+    // A new start keeps the length.
+    colorPop.addEventListener('change', (e) => {
+      const isStart = e.target.matches('[data-start]');
+      if (!colorFor || !(isStart || e.target.matches('[data-end]'))) return;
+      const b = popBlock(), now = b === draft ? draftBlock() : b, v = +e.target.value;
+      const change = isStart ? { start_min: v, end_min: Math.min(DAY_END, v + now.end_min - now.start_min) } : { end_min: v };
+      if (b !== draft) { updateBlock(b, change); return; }
+      // An end she picks replaces a length typed in the name.
+      if (!isStart && draft.title.trim()) colorPop.querySelector('.pop-name').value = draft.title = now.title;
+      Object.assign(draft, change);
+      renderDay();
     });
     colorPop.addEventListener('keydown', (e) => {
-      if (e.isComposing || !e.target.matches('.pop-name')) return;
-      if (e.target.isContentEditable && (e.metaKey || e.ctrlKey) && /^[biu]$/i.test(e.key)) {
+      if (e.isComposing) return;
+      const name = e.target.matches('.pop-name');
+      if (name && e.target.isContentEditable && (e.metaKey || e.ctrlKey) && /^[biu]$/i.test(e.key)) {
         e.preventDefault();
         if (e.key.toLowerCase() === 'b') document.execCommand('bold');
         return;
       }
-      if (e.key === 'Enter') { e.preventDefault(); closeColorPop(true); }
+      // Enter is a new line in the notes; Command-Enter is done.
+      if (e.key === 'Enter' && (name || (e.target.matches('.pop-notes') && (e.metaKey || e.ctrlKey)))) { e.preventDefault(); closeColorPop(true); }
     });
     colorPop.addEventListener('paste', (e) => {
       if (!e.target.closest || !e.target.closest('div.pop-name')) return;
       e.preventDefault();
       document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' '));
     });
-    document.addEventListener('pointerdown', (e) => { if (colorFor && !colorPop.contains(e.target)) closeColorPop(true); }, true);
+    document.addEventListener('pointerdown', (e) => {
+      popPress = !!colorFor && !colorPop.contains(e.target);
+      if (!popPress) return;
+      // The second half of a double-click that opened it.
+      if (colorFor === draft && Date.now() - draft.at < 400) { setTimeout(() => colorPop.querySelector('.pop-name').focus(), 0); return; }
+      closeColorPop(true);
+    }, true);
     window.addEventListener('keydown', (e) => { if (colorFor && e.key === 'Escape') closeColorPop(false); });
 
-    // Double-click a block to type how long it is: "90", "1.5h", "1h30".
+    // Double-click a block to pick when it ends.
     document.getElementById('dayTimeline').addEventListener('dblclick', (e) => {
       clearTimeout(colorTimer);
-      closeColorPop();
       const el = e.target.closest('.dblock[data-block]');
-      if (!el || e.target.closest('button')) return;
-      const b = dayBlocks.find(x => x.id === el.dataset.block);
+      const b = el && !e.target.closest('button') && dayBlocks.find(x => x.id === el.dataset.block);
       if (!b) return;
-      const cur = b.end_min - b.start_min;
-      const ans = (prompt('How long? (like 20, 20m, 1.5h or 1h30)', cur >= 60 && cur % 60 === 0 ? `${cur / 60}h` : String(cur)) || '').trim().toLowerCase();
-      if (!ans) return;
-      const mins = parseLength(ans);
-      if (!mins || mins < 5) return;
-      const end = Math.min(DAY_END, b.start_min + mins);
-      if (end !== b.end_min) updateBlock(b, { end_min: end });
+      openColorPop(b, e.clientX, e.clientY);
+      const end = colorPop.querySelector('[data-end]');
+      if (!end) return;
+      end.focus();
+      try { end.showPicker(); } catch {}   // an older browser: the field has the focus
     });
 
     // Keep the red "now" line moving.
@@ -4844,7 +5032,7 @@
       const modalOpen = document.getElementById('tripModal').classList.contains('active');
       if (e.key === 'Escape' && modalOpen) closeModal();
       if (e.key === 'Escape' && panelCard) { closeCardPanel(); return; }
-      if (modalOpen || panelCard || isMobile || e.target.closest('input, textarea, select, [contenteditable]')) return;
+      if (modalOpen || panelCard || colorFor || isMobile || e.target.closest('input, textarea, select, [contenteditable]')) return;
       if (boardMode || (dayMode && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))) return;
       if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') previousMonth();
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight') nextMonth();
@@ -4856,7 +5044,7 @@
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
       const field = e.target.closest('input, textarea, select, [contenteditable="true"]');
       const emptyAdd = field && field.matches('.badd, .badd-side, #cpNew, #cpDraft') && !field.textContent.trim();
-      if ((field && !emptyAdd) || dd || drag || document.getElementById('tripModal').classList.contains('active')) return;
+      if ((field && !emptyAdd) || dd || drag || draft || document.getElementById('tripModal').classList.contains('active')) return;
       e.preventDefault();
       undoLast();
     });
