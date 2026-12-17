@@ -4709,7 +4709,7 @@
       if (card) list.push('<button type="button" data-open-card title="Open the card">Notes and checklist</button>');
       if (!b.list) list.push('<button type="button" data-dup title="Add a copy right after it, on the calendar only">Duplicate</button>');
       if (!b.list && canAddToBoard(b)) list.push('<button type="button" data-to-board title="Make it a card on the Board too">Add to Board</button>');
-      if (!b.list && card && card.status !== 'Done') list.push('<button type="button" data-card-done title="Move the card to Done on the Board, and fade the block">Done on Board</button>');
+      if (card && card.status !== 'Done') list.push(`<button type="button" data-card-done title="Move the card to Done on the Board, and fade its blocks">${b.list ? 'Mark as done' : 'Done on Board'}</button>`);
       return list.join('');
     }
 
@@ -4840,7 +4840,8 @@
         closeColorPop(true);   // keeps a name typed first
         duplicateBlock(b, b.day, b.end_min);   // right after it
       // The ✓ on a block only fades it, since a card can take several blocks;
-      // this finishes the card too (her ask 2026-12-14). Its toast has Undo.
+      // this finishes the card too (her ask 2026-12-14; for a card in the list,
+      // 2026-12-16). Its toast has Undo.
       } else if (on('[data-card-done]')) {
         closeColorPop(true);
         moveCard(card.id, 'Done');
