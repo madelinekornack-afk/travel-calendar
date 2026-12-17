@@ -593,6 +593,9 @@
     .dblock.short .acts button { height: auto; }
     .dblock.fixed { color: #fff; border: none; padding-right: 8px; opacity: .92; z-index: 2; }
     .dblock.dragging, .dcard.dragging { opacity: .85; box-shadow: 0 6px 16px rgba(0,0,0,.18); z-index: 50; pointer-events: none; }
+    /* Blocks picked to move together, and the box drawn to pick them (her ask 2026-12-17). */
+    .dblock.picked { outline: 2px solid var(--ink); outline-offset: 1px; }
+    .day-lasso { position: absolute; border: 1.5px dashed var(--ink); background: rgba(46,42,38,.06); z-index: 40; pointer-events: none; }
     body.copying, body.copying * { cursor: copy !important; }
     .drag-ghost { position: fixed; z-index: 1000; pointer-events: none; width: 240px; opacity: .9; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
     /* The block being added, shown where it will go while its box is open. */
@@ -2740,7 +2743,7 @@
           }
           const notes = !b.notion_id && b.notes || '';   // a card's notes are on the card
           col += `
-            <div class="dblock ${look} ${b.done ? 'done' : ''} ${b.notion_id ? 'linked' : ''}" data-block="${b.id}" style="${box}" title="${escapeHtml(b.title + (notes && '\n\n' + notes))}">
+            <div class="dblock ${look} ${b.done ? 'done' : ''} ${b.notion_id ? 'linked' : ''} ${picked.has(b.id) ? 'picked' : ''}" data-block="${b.id}" style="${box}" title="${escapeHtml(b.title + (notes && '\n\n' + notes))}">
               <div class="t">${nameHtml(b.title)}${notes ? POP_ICONS.notes.replace('<svg', '<svg class="has-notes"') : ''}</div>
               ${when}${when && whereHtml(notes)}
               <div class="acts">
@@ -4542,10 +4545,28 @@
     // timeline to take them off), and a block's bottom edge to resize.
     // Mouse drags start after a small move; touch needs a long press.
     let dd = null, dayDirty = false;   // dayDirty: the timeline changed during a drag
+    // Blocks picked to move together (her ask 2026-12-17: "if i get held up
+    // doing one task, i gotta grab everything and drag it"). Shift-click a
+    // block to pick it or drop it; with a mouse, drag a box across empty space
+    // to pick every block it touches (Shift adds to the picks). Dragging a
+    // picked block moves them all by the same time, and days on the Week tab.
+    // Esc or a click on empty space clears the picks. Calendar entries are
+    // never picked: an appointment keeps its time.
+    let picked = new Set();
+    const markPicked = () => document.querySelectorAll('#dayTimeline .dblock[data-block]')
+      .forEach(el => el.classList.toggle('picked', picked.has(el.dataset.block)));
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && picked.size && !colorFor && !dd) { picked.clear(); markPicked(); }
+    });
     document.getElementById('dayView').addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('button, input, form, a, [contenteditable="true"]')) return;
       const card = e.target.closest('.dcard, .bcard[data-card]');
       const blockEl = e.target.closest('.dblock[data-block]');
+      if (blockEl && !card) {
+        const id = blockEl.dataset.block;
+        if (e.shiftKey) { if (!picked.delete(id)) picked.add(id); markPicked(); return; }
+        if (picked.size && !picked.has(id)) { picked.clear(); markPicked(); }   // a press on another block starts over
+      }
       const grip = !card && e.target.closest('.grip');
       const kind = card ? 'card' : grip ? (grip.classList.contains('top') ? 'resizeTop' : 'resize') : 'move';
       // A timed calendar entry moves like a block, to another time or day (her
@@ -4560,15 +4581,24 @@
         dd.timer = setTimeout(() => dayDragStart(), 300);
         return;
       }
+      // With a mouse, a drag across empty space draws the box that picks blocks.
+      if (!el && e.target.closest('#dayTimeline')) {
+        const r = document.getElementById('dayTimeline').getBoundingClientRect();
+        dd = { kind: 'lasso', add: e.shiftKey, x: e.clientX, y: e.clientY, x0: e.clientX - r.left, y0: e.clientY - r.top, live: false, touch: false };
+        return;
+      }
       if (!el) return;
       const trip = tripEl && dayTrips.find(x => String(x.id) === tripEl.dataset.trip), tm = trip && timeFromName(trip.name);
       if (tripEl && !tm) return;
       const b = trip ? { day: trip.start_date.slice(0, 10), start_min: tm.start, end_min: tm.end }
         : blockEl && dayBlocks.find(x => x.id === blockEl.dataset.block);
-      dd = { kind, el, cardId: card && card.dataset.card, block: b, trip,
-             // With Option or Command held: a block drags a copy and stays; a
-             // To do card goes on the timeline and stays in the list too.
-             copy: !trip && ['move', 'card'].includes(kind) && (e.altKey || e.metaKey),
+      // With Option or Command held: a block drags a copy and stays; a
+      // To do card goes on the timeline and stays in the list too.
+      const copy = !trip && ['move', 'card'].includes(kind) && (e.altKey || e.metaKey);
+      const days = viewDays(), group = kind === 'move' && b && !trip && !copy && picked.has(b.id)
+        && dayBlocks.filter(x => picked.has(x.id) && days.includes(x.day));
+      dd = { kind, el, cardId: card && card.dataset.card, block: b, trip, copy,
+             group: group && group.length > 1 ? group : null,
              onBoard: !!(card && card.classList.contains('bcard')),
              x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse',
              grabMin: b ? minuteAt(e.clientY) - b.start_min : 0 };
@@ -4594,6 +4624,13 @@
         if (navigator.vibrate) navigator.vibrate(10);
         return;
       }
+      if (dd.kind === 'lasso') {
+        dd.el = document.createElement('div');
+        dd.el.className = 'day-lasso';
+        document.getElementById('dayTimeline').appendChild(dd.el);
+        dd.base = dd.add ? new Set(picked) : new Set();
+        return;
+      }
       if (dd.kind === 'card') {
         const g = dd.el.cloneNode(true);
         g.classList.add('drag-ghost');
@@ -4608,6 +4645,9 @@
         dd.el.parentNode.appendChild(g);
         dd.el = g;
         dd.clone = true;
+      } else if (dd.group) {
+        dd.groupEls = dd.group.map(b => [b, document.querySelector(`.dblock[data-block="${b.id}"]`)]).filter(([, el]) => el);
+        dd.groupEls.forEach(([, el]) => el.classList.add('dragging'));
       } else dd.el.classList.add('dragging');
       if (dd.kind === 'move') { dd.home = dd.el.parentNode; dd.r0 = dd.el.getBoundingClientRect(); }
       if (navigator.vibrate) navigator.vibrate(10);
@@ -4616,8 +4656,8 @@
       if (!dd) return;
       clearTimeout(dd.timer);
       if (dd.ghost) dd.ghost.remove();
-      if (dd.kind === 'create' || dd.clone) { if (dd.el) dd.el.remove(); }
-      else dd.el.classList.remove('dragging');
+      if (dd.kind === 'create' || dd.kind === 'lasso' || dd.clone) { if (dd.el) dd.el.remove(); }
+      else dd.el.classList.remove('dragging');   // picked blocks: the redraw after the drop resets them
       document.querySelectorAll('.day-drop-line').forEach(n => n.remove());
       markColumn(null);
       document.querySelectorAll('#board .bdrop, #dayCards .sdrop').forEach(n => n.remove());
@@ -4661,6 +4701,29 @@
       const { start_min, end_min } = d.block, by = snap(minuteAt(clientY) - d.grabMin - start_min);
       return by ? clampStart(start_min + by, end_min - start_min) : start_min;
     }
+    // How far picked blocks move together: minutes, and days on the Week tab.
+    // All of them stay inside the day's hours and the days shown.
+    function groupShift(d, x, y) {
+      const days = viewDays(), at = d.group.map(b => days.indexOf(b.day));
+      const lo = Math.min(...d.group.map(b => b.start_min)), hi = Math.max(...d.group.map(b => b.end_min));
+      const by = Math.max(DAY_START - lo, Math.min(DAY_END - hi, snap(minuteAt(y) - d.grabMin - d.block.start_min)));
+      const shift = Math.max(-Math.min(...at), Math.min(days.length - 1 - Math.max(...at), days.indexOf(timelineDayAt(x)) - days.indexOf(d.block.day)));
+      return { by, shift };
+    }
+    // The box drawn across empty space picks every block it touches. It is
+    // measured inside the timeline, so it stays put while the timeline scrolls.
+    function lassoTo(x, y) {
+      const tl = document.getElementById('dayTimeline'), r = tl.getBoundingClientRect();
+      const x1 = x - r.left, y1 = y - r.top;
+      const l = Math.min(dd.x0, x1), t = Math.min(dd.y0, y1), rt = Math.max(dd.x0, x1), bt = Math.max(dd.y0, y1);
+      Object.assign(dd.el.style, { left: l + 'px', top: t + 'px', width: rt - l + 'px', height: bt - t + 'px' });
+      picked = new Set(dd.base);
+      tl.querySelectorAll('.dblock[data-block]').forEach(el => {
+        const b = el.getBoundingClientRect();
+        if (b.left - r.left < rt && b.right - r.left > l && b.top - r.top < bt && b.bottom - r.top > t) picked.add(el.dataset.block);
+      });
+      markPicked();
+    }
     window.addEventListener('pointermove', (e) => {
       if (!dd) return;
       if (!dd.live) {
@@ -4672,7 +4735,17 @@
       if (dd.kind !== 'card' || overTimeline(e.clientX, e.clientY)) timelineEdgeScroll(e.clientY);
       if (dd.kind === 'card' || dd.kind === 'move')
         document.body.classList.toggle('copying', dd.copy || (dd.kind === 'card' && !dd.onBoard && (e.altKey || e.metaKey)));
-      if (dd.kind === 'create') {
+      if (dd.kind === 'lasso') lassoTo(e.clientX, e.clientY);
+      else if (dd.group) {
+        // Picked blocks slide together, each showing its new time.
+        const { by, shift } = groupShift(dd, e.clientX, e.clientY);
+        const w = document.getElementById('dayTimeline').getBoundingClientRect().width / viewDays().length;
+        dd.groupEls.forEach(([b, el]) => {
+          el.style.transform = `translate(${shift * w}px, ${by * pxPerMin}px)`;
+          const when = el.querySelector('.when');
+          if (when) when.textContent = `${fmtMin(b.start_min + by)}–${fmtMin(b.end_min + by)}`;
+        });
+      } else if (dd.kind === 'create') {
         const [s, e2] = drawRange(dd, e.clientY);
         dd.el.style.top = (s - DAY_START) * pxPerMin + 'px';
         dd.el.style.height = (e2 - s) * pxPerMin - 2 + 'px';
@@ -4746,6 +4819,23 @@
         if (!d.live && selectedCard) return;
         if (!d.live && d.closing) return;   // the tap only closed the box that was open
         setTimeout(() => newBlock(s, e2, d.day), 0);
+        return;
+      }
+      if (d.kind === 'lasso') {
+        dayDragEnd();
+        if (!d.live && !d.add && picked.size) { picked.clear(); markPicked(); }   // a click on empty space
+        return;
+      }
+      if (d.group && d.live) {
+        // Let go off the timeline, picked blocks go back where they were. All
+        // the moves share one press, so one Cmd+Z puts them all back.
+        const { by, shift } = groupShift(d, e.clientX, e.clientY), days = viewDays();
+        dayDragEnd();
+        if (!overTimeline(e.clientX, e.clientY) || (!by && !shift)) { renderDay(); return; }
+        d.group.forEach(b => {
+          const day = days[days.indexOf(b.day) + shift];
+          updateBlock(b, { ...(day !== b.day && { day }), start_min: b.start_min + by, end_min: b.end_min + by });
+        });
         return;
       }
       const onBoard = d.kind === 'card' && d.el.classList.contains('bcard');
