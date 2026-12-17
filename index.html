@@ -2283,10 +2283,12 @@
     const clampStart = (m, len) => Math.max(DAY_START, Math.min(DAY_END - len, m));
     // A line of notes that starts with a house number and names a street or ends in a ZIP,
     // like "2150 N 1st St, Suite 250, San Jose, CA 95131", shows under the time (her ask 2026-12-17).
+    // So does a line that starts with 🚗, the drive time there (her ask the same day).
     const ADDRESS_RE = /^\d+[a-z]?\s.*(\b(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|way|ln|lane|ct|court|pl|place|pkwy|parkway|hwy|highway|expy|expressway)\b|\b[a-z]{2},?\s+\d{5}$)/i;
     const whereHtml = notes => {
-      const a = (notes || '').split('\n').map(l => l.trim()).find(l => ADDRESS_RE.test(l));
-      return a ? `<div class="where" title="${escapeHtml(a)}">${escapeHtml(a)}</div>` : '';
+      const lines = (notes || '').split('\n').map(l => l.trim());
+      return [lines.find(l => ADDRESS_RE.test(l)), lines.find(l => l.startsWith('🚗'))].filter(Boolean)
+        .map(a => `<div class="where" title="${escapeHtml(a)}">${escapeHtml(a)}</div>`).join('');
     };
 
     // "🧹 9:30am Cleaners" and "🎬 7am–6pm Video shoot" carry their time in the name.
