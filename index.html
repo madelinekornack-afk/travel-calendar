@@ -2490,7 +2490,7 @@
         : notionState === 'no_token' || notionState === 'expired' ? notionKeyNote()
         : notionState === 'error' ? (boardAt ? `Notion is not answering. Showing cards from ${fmtClock(boardAt)}.` : 'Could not read Notion. Try ↻ Refresh.')
         : cards.length ? (isMobile ? 'Drag a card onto a time, or tap it and then tap a time. For something on the calendar only, drag down on an empty spot.'
-          : 'Drag a card onto a time, or a block back here. Hold Option or Command to keep the card here too. For something on the calendar only, drag down on an empty spot.')
+          : 'Drag a card onto a time, or a block back here. Hold Option or Command to keep the card here too. For something on the calendar only, double-click an empty spot, or drag down on it.')
         : dayCards.length ? 'Everything is on the timeline.'
         : weekMode ? 'Nothing in Now, Today, Next or Paused dated in these days.' : 'Nothing in Now or Today dated this day.';
     }
@@ -2615,6 +2615,8 @@
       const r = document.getElementById('dayTimeline').getBoundingClientRect();
       return DAY_START + (clientY - r.top) / pxPerMin;
     }
+    // Where a new block pressed there starts.
+    const slotAt = clientY => Math.max(DAY_START, Math.min(DAY_END - SNAP, Math.floor(minuteAt(clientY) / SNAP) * SNAP));
     // The day under the pointer (the Week tab has seven columns), and its column.
     function timelineDayAt(clientX) {
       const days = viewDays();
@@ -4405,8 +4407,7 @@
       }
       // Press on an empty spot and drag down to draw a new block.
       if (!card && !blockEl && e.target.closest('#dayTimeline, .day-col')) {   // the column may be off the page: closing a box redraws it
-        const start = Math.max(DAY_START, Math.min(DAY_END - SNAP, Math.floor(minuteAt(e.clientY) / SNAP) * SNAP));
-        dd = { kind: 'create', day: timelineDayAt(e.clientX), startMin: start, closing: popPress, x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse' };
+        dd = { kind: 'create', day: timelineDayAt(e.clientX), startMin: slotAt(e.clientY), closing: popPress, x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse' };
         if (dd.touch) dd.timer = setTimeout(() => dayDragStart(), 300);
         return;
       }
@@ -4586,9 +4587,12 @@
       if (d.kind === 'create') {
         const [s, e2] = d.live ? drawRange(d, e.clientY) : [d.startMin, Math.min(DAY_END, d.startMin + DEFAULT_LEN)];
         dayDragEnd();
-        // A plain click with a card picked places that card (the click handler does it).
+        // With a mouse, a plain click adds nothing: it takes a double-click
+        // (her ask 2026-12-16: one click "feels a little sensitive") or a drag.
+        if (!d.live && !d.touch) return;
+        // A tap with a card picked places that card (the click handler does it).
         if (!d.live && selectedCard) return;
-        if (!d.live && d.closing) return;   // the click only closed the box that was open
+        if (!d.live && d.closing) return;   // the tap only closed the box that was open
         setTimeout(() => newBlock(s, e2, d.day), 0);
         return;
       }
@@ -4890,15 +4894,21 @@
     document.addEventListener('pointerdown', (e) => {
       popPress = !!colorFor && !colorPop.contains(e.target);
       if (!popPress) return;
-      // The second half of a double-click that opened it.
+      // The second half of a double-tap that opened it.
       if (colorFor === draft && Date.now() - draft.at < 400) { setTimeout(() => colorPop.querySelector('.pop-name').focus(), 0); return; }
       closeColorPop(true);
     }, true);
     window.addEventListener('keydown', (e) => { if (colorFor && e.key === 'Escape') closeColorPop(false); });
 
-    // Double-click a block to pick when it ends.
+    // Double-click an empty spot for a new block, or a block to pick when it ends.
     document.getElementById('dayTimeline').addEventListener('dblclick', (e) => {
       clearTimeout(colorTimer);
+      if (!e.target.closest('.dblock')) {
+        if (draft) return;   // a double-tap: the first tap opened the box
+        const start = slotAt(e.clientY);
+        newBlock(start, Math.min(DAY_END, start + DEFAULT_LEN), timelineDayAt(e.clientX));
+        return;
+      }
       const el = e.target.closest('.dblock[data-block]');
       const b = el && !e.target.closest('button') && dayBlocks.find(x => x.id === el.dataset.block);
       if (!b) return;
