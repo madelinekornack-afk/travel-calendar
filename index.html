@@ -7,6 +7,12 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>Calendar</title>
+  <!-- On a phone's Home Screen it opens full screen, like an app (her ask 2026-12-16). -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="app/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="My Calendar">
+  <meta name="theme-color" content="#FBF8F3">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='5' width='26' height='24' rx='4' fill='%23FBF8F3' stroke='%232E2A26' stroke-width='2'/%3E%3Cpath d='M3 9a4 4 0 0 1 4-4h18a4 4 0 0 1 4 4v4H3z' fill='%23C8664A'/%3E%3Crect x='9' y='2' width='2.5' height='6' rx='1.2' fill='%232E2A26'/%3E%3Crect x='20.5' y='2' width='2.5' height='6' rx='1.2' fill='%232E2A26'/%3E%3Cg fill='%232E2A26'%3E%3Crect x='8' y='17' width='4' height='3' rx='.8'/%3E%3Crect x='14' y='17' width='4' height='3' rx='.8'/%3E%3Crect x='20' y='17' width='4' height='3' rx='.8'/%3E%3Crect x='8' y='22.5' width='4' height='3' rx='.8'/%3E%3Crect x='14' y='22.5' width='4' height='3' rx='.8' fill='%23C8664A'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -141,6 +147,32 @@
     }
 
     .nav-buttons button:hover { background: var(--paper-dim); color: var(--ink); }
+
+    /* The phone button, and the steps it opens. */
+    .phone-btn { display: inline-flex; align-self: center; align-items: center; justify-content: center; width: 30px; height: 30px; border: none; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+    .phone-btn:hover { background: var(--paper-dim); color: var(--ink); }
+    #phoneModal .modal-content { max-height: calc(100dvh - 32px); overflow-y: auto; }
+    .phone-steps { list-style: none; counter-reset: s; }
+    .phone-steps li { counter-increment: s; position: relative; padding: 0 0 16px 34px; font-size: 14px; line-height: 1.45; }
+    .phone-steps li::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 22px; height: 22px; border-radius: 50%; background: var(--me-bg); font-size: 12px; font-weight: 600; line-height: 22px; text-align: center; }
+    .phone-steps img { display: block; width: 148px; height: 148px; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }
+    .phone-key { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+    .phone-key button { padding: 6px 12px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+    .phone-key code { font-size: 14px; user-select: all; -webkit-user-select: all; word-break: break-all; }
+    .phone-small { margin-top: 8px; color: var(--ink-soft); font-size: 12px; }
+    /* Asks for the passphrase, in place of the browser's own box. */
+    .gate { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: flex-start; justify-content: center; padding: 12vh 24px 24px; overflow-y: auto; background: var(--paper); }
+    .gate[hidden] { display: none; }
+    .gate form { width: 100%; max-width: 320px; text-align: center; }
+    .gate img { width: 84px; height: 84px; border-radius: 19px; }
+    .gate h2 { margin: 14px 0 4px; font-family: var(--serif); font-size: 26px; font-weight: 500; }
+    .gate p { color: var(--ink-soft); font-size: 14px; line-height: 1.45; }
+    .gate input { width: 100%; margin: 16px 0 10px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font-size: 16px; text-align: center; }
+    .gate input:focus { outline: none; border-color: var(--ink-soft); }
+    .gate button { width: 100%; padding: 11px; border-radius: 8px; font-size: 15px; font-weight: 500; cursor: pointer; }
+    .gate button:disabled { opacity: .6; }
+    .gate .error { margin: 0 0 10px; }
+    .gate .gate-tip { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; }
 
     .calendar-wrapper {
       flex: 1;
@@ -970,6 +1002,7 @@
           <button onclick="currentMonth()">Today</button>
           <button onclick="nextMonth()" aria-label="Later">→</button>
         </div>
+        <button type="button" class="phone-btn" onclick="openPhoneSteps()" title="Put this on my phone" aria-label="Put this on my phone"><svg width="14" height="18" viewBox="0 0 14 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="1.5" y="1" width="11" height="16" rx="2.5"/><path d="M5.5 14.3h3"/></svg></button>
       </div>
     </div>
 
@@ -1068,6 +1101,33 @@
     <div class="modal-content card-panel" id="cardPanel"></div>
   </div>
 
+  <!-- How to put the calendar on a phone -->
+  <div id="phoneModal" class="modal">
+    <div class="modal-content" role="dialog" aria-labelledby="phoneTitle">
+      <h3 id="phoneTitle">Put this on my phone</h3>
+      <ol class="phone-steps">
+        <li>Scan this with your iPhone camera. Open it in Safari.<img src="app/qr.svg" alt="Scan code for the calendar's web address"></li>
+        <li>In Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>.</li>
+        <li>Open <b>My Calendar</b> from your Home Screen. Copy the passphrase here, then paste it there.
+          <div class="phone-key"><button type="button" class="btn-primary" id="phoneCopy">Copy passphrase</button><button type="button" class="btn-secondary" id="phoneShow">Show it</button><code id="phoneKey" hidden></code></div>
+          <div class="phone-small">If nothing pastes on your phone, press Show it and type it in.</div></li>
+      </ol>
+      <div class="form-buttons" style="margin-top:0"><button type="button" class="btn-secondary" onclick="closePhoneSteps()">Close</button></div>
+    </div>
+  </div>
+
+  <div class="gate" id="gate" hidden>
+    <form id="gateForm">
+      <img src="app/icon-180.png" alt="">
+      <h2>My Calendar</h2>
+      <p>Enter the passphrase to open it.</p>
+      <input type="password" id="gateKey" aria-label="Passphrase" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">
+      <div class="error" id="gateError" hidden></div>
+      <button type="submit" class="btn-primary" id="gateOpen">Open</button>
+      <p class="gate-tip" id="gateTip" hidden>Want it as an app? Do that first: tap <b>Share</b>, then <b>Add to Home Screen</b>. The app asks for the passphrase itself.</p>
+    </form>
+  </div>
+
   <div class="datepop" id="datePop" hidden></div>
   <div class="color-pop" id="colorPop" role="dialog" aria-label="Block" hidden></div>
 
@@ -1087,22 +1147,67 @@
     let writeClient = null;
     let writeClientKey = null;
 
+    const clientFor = key => createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { headers: { 'x-trip-key': key } } });
     function getWriteClient({ prompt = true } = {}) {
-      let key = localStorage.getItem(TRIP_KEY_STORAGE);
-      if (!key && prompt) {
-        key = (window.prompt('Enter the calendar passphrase:') || '').trim();
-        if (!key) return null;
-        localStorage.setItem(TRIP_KEY_STORAGE, key);
-      }
-      if (!key) return null;
+      const key = localStorage.getItem(TRIP_KEY_STORAGE);
+      if (!key) { if (prompt) openGate(); return null; }
       if (!writeClient || writeClientKey !== key) {
-        writeClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-          global: { headers: { 'x-trip-key': key } },
-        });
+        writeClient = clientFor(key);
         writeClientKey = key;
       }
       return writeClient;
     }
+
+    // The passphrase screen. It checks the passphrase before it keeps it: a
+    // wrong one reads zero rows without an error, which would look like an
+    // empty calendar. The browser's own box could not say so, and an app on
+    // the Home Screen has no reload button to bring it back.
+    const asApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    const gate = document.getElementById('gate'), gateKey = document.getElementById('gateKey');
+    function openGate() {
+      if (!gate.hidden) return;
+      gate.hidden = false;
+      document.getElementById('gateTip').hidden = asApp || !/iPhone|iPod/.test(navigator.userAgent);
+      gateKey.focus();
+    }
+    document.getElementById('gateForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const key = gateKey.value.trim(), btn = document.getElementById('gateOpen'), err = document.getElementById('gateError');
+      if (!key) { gateKey.focus(); return; }
+      btn.disabled = true;
+      err.hidden = true;
+      const { data, error } = await clientFor(key).from('trips').select('id').limit(1);
+      btn.disabled = false;
+      if (error || !data.length) {
+        err.textContent = error ? 'Could not check it. Are you online?' : 'That is not the passphrase. Try again.';
+        err.hidden = false;
+        gateKey.select();
+        return;
+      }
+      localStorage.setItem(TRIP_KEY_STORAGE, key);
+      gateKey.value = '';
+      gate.hidden = true;
+      openCalendar();
+    });
+
+    // "Put this on my phone": the steps, and this browser's passphrase to
+    // paste there.
+    const phoneModal = document.getElementById('phoneModal'), phoneKey = document.getElementById('phoneKey');
+    const phoneCopy = document.getElementById('phoneCopy'), phoneShow = document.getElementById('phoneShow');
+    function showPhoneKey(on) {
+      phoneKey.textContent = on ? localStorage.getItem(TRIP_KEY_STORAGE) || '' : '';
+      phoneKey.hidden = !on;
+      phoneShow.textContent = on ? 'Hide it' : 'Show it';
+    }
+    window.openPhoneSteps = () => { if (getWriteClient()) phoneModal.classList.add('active'); };
+    window.closePhoneSteps = () => { phoneModal.classList.remove('active'); showPhoneKey(false); phoneCopy.textContent = 'Copy passphrase'; };
+    phoneShow.addEventListener('click', () => showPhoneKey(phoneKey.hidden));
+    phoneCopy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(localStorage.getItem(TRIP_KEY_STORAGE) || '');
+        phoneCopy.textContent = 'Copied';
+      } catch { showPhoneKey(true); }   // no clipboard here: show it instead
+    });
 
     // A wrong passphrase makes UPDATE and DELETE return 200 with zero rows rather
     // than an error, so every write asks for the affected rows back and treats an
@@ -1682,7 +1787,6 @@
       const db = getWriteClient();
       if (!db) {
         trips = [];
-        showMessage('The calendar is private. Reload the page to enter the passphrase.', 'error');
         return;
       }
       try {
@@ -2312,10 +2416,40 @@
       if (changed) renderDay();
     }
 
-    // Pick up Notion edits when you come back to the page, and every 15 seconds.
-    window.addEventListener('focus', () => { if (dayMode && !dd) refreshBoard(); });
-    document.addEventListener('visibilitychange', () => { if (dayMode && !dd && !document.hidden) refreshBoard(); });
+    // Pick up Notion edits, and blocks changed on another device (her phone or
+    // her Mac), when you come back to the page. Cards also reload every 15
+    // seconds, blocks every 30.
+    function catchUp() {
+      if (document.hidden) return;
+      if (dayMode && !dd) refreshBoard();
+      syncBlocks();
+      updateApp();
+    }
+    window.addEventListener('focus', catchUp);
+    document.addEventListener('visibilitychange', catchUp);
     setInterval(() => { if (dayMode && !dd && !document.hidden) refreshBoard(); }, 15000);
+
+    // Not while something is open or held, nor over a change made meanwhile.
+    async function syncBlocks() {
+      const free = () => dayMode && !document.hidden && !dd && !colorFor;
+      if (!free()) return;
+      await blockChain;
+      if (landedSeq !== loadSeq) return;   // a day she asked for is still loading
+      const n = blockWrites;
+      loadDay(() => free() && n === blockWrites);
+    }
+
+    // On the Home Screen there is no reload button, so a newer version of the
+    // page loads itself when she comes back to it, unless she is in the middle
+    // of something.
+    async function updateApp() {
+      const busy = () => dd || colorFor || document.querySelector('.modal.active') || document.activeElement.closest('input, textarea, select, [contenteditable="true"]');
+      if (!asApp || !location.protocol.startsWith('http') || busy()) return;
+      try {
+        const r = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' });
+        if (Date.parse(r.headers.get('last-modified')) > Date.parse(document.lastModified) && !busy()) location.reload();
+      } catch {}   // offline: next time
+    }
 
     window.saveNotionKey = async (e) => {
       e.preventDefault();
@@ -2342,8 +2476,10 @@
       : `Notion is not connected yet. Paste your Notion key here once. It is kept on the server, not on this page. ${NOTION_KEY_FORM}`;
     const fmtClock = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(' ', '').toLowerCase();
 
-    let loadSeq = 0;
-    async function loadDay() {
+    let loadSeq = 0, landedSeq = 0;   // the last load asked for, and the last one that came in
+    // `wanted` makes it a quiet catch-up (syncBlocks): what is on screen stays
+    // if the load fails or is no longer wanted when it lands.
+    async function loadDay(wanted) {
       const db = getWriteClient();
       if (!db) return;
       const days = viewDays(), first = days[0], last = days[days.length - 1], seq = ++loadSeq;
@@ -2353,7 +2489,9 @@
       ]);
       const loaded = (b.data || []).map(x => ({ ...x, color: OLD_CLASSES[x.color] || x.color }));
       const blocks = b.error ? loaded : await seedDaily(db, days, loaded, t.error ? null : t.data || []);
-      if (seq !== loadSeq) {   // a newer day or week was asked for meanwhile
+      const newest = seq === loadSeq;
+      if (newest) landedSeq = seq;
+      if (!newest || (wanted && (b.error || t.error || !wanted()))) {   // a newer day or week was asked for meanwhile, or see above
         if (blocks !== loaded) loadDay();   // its days may be among these, read before their daily blocks were in
         return;
       }
@@ -2633,8 +2771,9 @@
 
     // Writes to the calendar's own tables go one at a time, in order, so a
     // quick second change (or an undo) never lands before the first.
-    let blockChain = Promise.resolve();
+    let blockChain = Promise.resolve(), blockWrites = 0;
     function writeBlock(fn, label) {
+      blockWrites++;
       const run = blockChain.then(() => writeBlockNow(fn, label));
       blockChain = run.catch(() => {});
       return run;
@@ -5043,6 +5182,7 @@
     window.addEventListener('click', (e) => {
       if (e.target.id === 'tripModal') closeModal();
       if (e.target.id === 'cardModal' && !afterItemDrag) closeCardPanel();
+      if (e.target.id === 'phoneModal') closePhoneSteps();
     });
 
     // Esc closes the trip editor or a board card; the arrow keys move a week
@@ -5051,6 +5191,8 @@
     // and right move, and up and down scroll the timeline. (Up and down had
     // been moving the date unseen, so Week opened on last week, 2026-12-13.)
     window.addEventListener('keydown', (e) => {
+      if (!gate.hidden) return;
+      if (phoneModal.classList.contains('active')) { if (e.key === 'Escape') closePhoneSteps(); return; }
       const modalOpen = document.getElementById('tripModal').classList.contains('active');
       if (e.key === 'Escape' && modalOpen) closeModal();
       if (e.key === 'Escape' && panelCard) { closeCardPanel(); return; }
@@ -5073,10 +5215,13 @@
 
     markActiveTab();
     renderLegend();
-    await Promise.all([fetchTrips(), fetchGoalLogs()]);
-    renderGoals();
-    renderCalendar();
-    if (dayMode) openDayView();
+    async function openCalendar() {
+      await Promise.all([fetchTrips(), fetchGoalLogs()]);
+      renderGoals();
+      renderCalendar();
+      if (dayMode) openDayView();
+    }
+    await openCalendar();
 
     // Desktop: mouse wheel scrolls weeks (accumulate small deltas)
     if (!isMobile) {
@@ -5137,6 +5282,7 @@
       await Promise.all([fetchTrips(), fetchGoalLogs()]);
       renderGoals();
       renderCalendar();
+      syncBlocks();
     }, 30000);
   </script>
 </body>
