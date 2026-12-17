@@ -2599,11 +2599,14 @@
       document.getElementById('dayPhoneTitle').textContent = weekMode ? range : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     }
 
-    const WEEK_COLUMNS = ['Now', 'Today', 'Next', 'Paused'];
+    // The columns the list shows. Day shows Now and Today; on a later day it
+    // shows Next and Paused too, since a card moved to a later day goes to Next
+    // (her note 2026-12-16: one moved to Dec 22 was not there on Dec 22).
+    const listColumns = () => weekMode || dayDate > toLocalDateStr(new Date()) ? ['Now', 'Today', 'Next', 'Paused'] : ['Now', 'Today'];
     function renderDaySide() {
       if (dd && dd.live && dd.kind === 'card' && !dd.onBoard) { sideDirty = true; return; }   // redraws after the drag
       const placed = new Set(dayBlocks.filter(holds).map(b => b.notion_id));
-      // Day: Now and Today cards dated the day shown. Week: Now, Today, Next
+      // Day: cards dated the day shown. Week: Now, Today, Next
       // and Paused cards dated in the days shown. Now, Today and Next cards
       // with no date show too (her asks 2026-12-13: a card moved to a later
       // date leaves this list; the Day list shows only that day). While Week
@@ -2613,8 +2616,8 @@
       // the Board too.
       const days = viewDays(), last = days[days.length - 1];
       const first = weekMode && days.includes(toLocalDateStr(new Date())) ? '' : days[0];
-      const inWeek = c => dayOf(c) ? dayOf(c) >= first && dayOf(c) <= last : c.status !== 'Paused';
-      const dayCards = (weekMode ? WEEK_COLUMNS : ['Now', 'Today'])
+      const inWeek = c => dayOf(c) ? dayOf(c) >= first && dayOf(c) <= last : isOpenStatus(c.status) || (weekMode && c.status === 'Next');
+      const dayCards = listColumns()
         .flatMap(st => columnOrder(boardCards.filter(c => c.status === st), st))
         .filter(c => !isDivider(c) && inWeek(c));
       const cards = dayCards.filter(c => !placed.has(c.id));
@@ -2630,7 +2633,7 @@
         : cards.length ? (isMobile ? 'Drag a card onto a time, or tap it and then tap a time. For something on the calendar only, drag down on an empty spot.'
           : 'Drag a card onto a time, or a block back here. Hold Option or Command to keep the card here too. For something on the calendar only, double-click an empty spot, or drag down on it.')
         : dayCards.length ? 'Everything is on the timeline.'
-        : weekMode ? 'Nothing in Now, Today, Next or Paused dated in these days.' : 'Nothing in Now or Today dated this day.';
+        : weekMode ? 'Nothing in Now, Today, Next or Paused dated in these days.' : 'Nothing dated this day.';
     }
 
     function renderDay() {
@@ -2973,23 +2976,23 @@
     // Drag a block off the timeline onto the To do list (her ask 2026-12-14,
     // "kind of like a backlog"): it leaves the calendar and waits in the
     // list. A card's block gives its card back to the list on the same day;
-    // a card in a column the list does not show (Next on the Day tab,
-    // Backlog, Done) goes to Today. A block she added becomes a card on its
+    // a card in a column the list does not show (Backlog, Done, or Next on
+    // today's Day tab) goes to Today. A block she added becomes a card on its
     // day, or today if that day has passed: in Today, or Next for a later
-    // day on the Week tab. With Notion off, a block she added stays put.
+    // day. With Notion off, a block she added stays put.
     async function blockToList(b) {
-      const today = toLocalDateStr(new Date()), listed = weekMode ? WEEK_COLUMNS : ['Now', 'Today'];
+      const today = toLocalDateStr(new Date());
       if (b.notion_id) {
         const c = boardCards.find(x => x.id === b.notion_id);
         removeBlock(b);
-        if (c && !listed.includes(c.status)) moveCard(c.id, 'Today');
+        if (c && !listColumns().includes(c.status)) moveCard(c.id, 'Today');
         return;
       }
       if (!notionReady()) { renderDay(); return; }
       const day = b.day > today ? b.day : today;
       dayBlocks = dayBlocks.filter(x => x !== b);
       renderDay();
-      const gone = cardFromBlock(b, weekMode && day > today ? 'Next' : 'Today', day).then(card => {
+      const gone = cardFromBlock(b, day > today ? 'Next' : 'Today', day).then(card => {
         if (card) return writeBlock(db => db.from('day_blocks').delete().eq('id', b.id).select(), 'take it off the calendar');
         dayBlocks.push(b);
         renderDay();
@@ -4288,8 +4291,8 @@
     }
     // + Add a card under the To do list (her ask 2026-12-14): the card shows
     // in the list and in Today on the Board. It is dated the day shown, or
-    // today on five days that hold today (and on days gone by). On later
-    // days in Week it goes to Next, as any card dated past the week does.
+    // today on five days that hold today (and on days gone by). Past those
+    // five days it goes to Next, as any card dated there does.
     const sideAddEl = document.getElementById('sideAdd'), sideAddBtn = document.getElementById('sideAddBtn');
     window.openSideAdd = () => {
       if (!notionReady()) return;
@@ -4303,7 +4306,7 @@
       if (!v.text) return;
       const today = toLocalDateStr(new Date()), days = viewDays();
       const day = days.includes(today) || days[0] < today ? today : days[0];
-      createCard(weekMode && pastTheWeek(day) ? 'Next' : 'Today', v.text, v.rich, day);
+      createCard(pastTheWeek(day) ? 'Next' : 'Today', v.text, v.rich, day);
       if (!days.includes(day)) showToast('Added to today.');
     }
     function closeSideAdd() {
