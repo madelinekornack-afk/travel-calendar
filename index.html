@@ -487,7 +487,7 @@
     :is(.dcard, .dblock, .bcard, .sw).c-m { background: #E7EFE9; border-color: #CFDDD3; }       /* Maxinomics */
     :is(.dcard, .dblock, .bcard, .sw).c-ret { background: #F7F0DA; border-color: #E8DDB8; }     /* Out of the house */
     :is(.dcard, .dblock, .bcard, .sw).c-appt { background: color-mix(in srgb, var(--appt) 92%, var(--paper)); border-color: transparent; }   /* Appointment: the same as .dblock.fixed */
-    .dblock.c-appt :is(.t, .when, .has-notes) { color: #fff; }
+    .dblock.c-appt :is(.t, .when, .where, .has-notes) { color: #fff; }
     :is(.dcard, .bcard).c-appt { --muted: #4F4326; --accent: #7A2E16; }   /* small text stays readable on the dark yellow */
     .dcard.c-appt .st { color: var(--muted); }
     :is(.dcard, .dblock, .bcard, .sw).c-me { background: var(--me-bg); border-color: var(--me-line); }   /* Maddy things */
@@ -562,9 +562,11 @@
     }
     .dblock.inside { background: #DDCBB4; border-color: #BFA587; z-index: 4; }   /* a meeting inside Work: Work's brown, a little darker (her pick 2026-12-15) */
     body.week-mode .dblock.inside { padding: 2px 3px 2px 5px; font-size: 11px; line-height: 1.2; }   /* a Week column is narrow: the name only */
-    body.week-mode .dblock.inside .when { display: none; }
+    body.week-mode .dblock.inside :is(.when, .where) { display: none; }
     .dblock .t { font-weight: 500; }
     .dblock .when { color: var(--ink-soft); font-size: 11px; }
+    .dblock .where { color: var(--ink-soft); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dblock.fixed .where { color: rgba(255,255,255,.9); }
     .dblock.done { opacity: .5; }
     /* A block tied to a card on the Board has a darker stripe down its left edge (her pick 2026-12-14). */
     .dblock.linked { border-left: 4px solid rgba(46,42,38,.28); padding-left: 5px; }
@@ -2279,6 +2281,13 @@
     };
     const snap = m => Math.round(m / SNAP) * SNAP;
     const clampStart = (m, len) => Math.max(DAY_START, Math.min(DAY_END - len, m));
+    // A line of notes that starts with a house number and names a street or ends in a ZIP,
+    // like "2150 N 1st St, Suite 250, San Jose, CA 95131", shows under the time (her ask 2026-12-17).
+    const ADDRESS_RE = /^\d+[a-z]?\s.*(\b(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|way|ln|lane|ct|court|pl|place|pkwy|parkway|hwy|highway|expy|expressway)\b|\b[a-z]{2},?\s+\d{5}$)/i;
+    const whereHtml = notes => {
+      const a = (notes || '').split('\n').map(l => l.trim()).find(l => ADDRESS_RE.test(l));
+      return a ? `<div class="where" title="${escapeHtml(a)}">${escapeHtml(a)}</div>` : '';
+    };
 
     // "🧹 9:30am Cleaners" and "🎬 7am–6pm Video shoot" carry their time in the name.
     // A time with no am or pm at the start of a name, like "2:30 - Alteration",
@@ -2714,7 +2723,8 @@
         };
         let col = '';
         all.filter(i => i.fixed).forEach(i => {
-          col += `<div class="dblock fixed trip-badge ${i.fixed.created_by || 'unset'}" data-trip="${i.fixed.id}" style="${pos(i)};height:${Math.max(18, (i.e - i.s) * pxPerMin - 2)}px"><div class="t">${escapeHtml(i.fixed.name)}</div><div class="grip top"></div><div class="grip bottom"></div></div>`;
+          const h = Math.max(18, (i.e - i.s) * pxPerMin - 2);
+          col += `<div class="dblock fixed trip-badge ${i.fixed.created_by || 'unset'}" data-trip="${i.fixed.id}" style="${pos(i)};height:${h}px"><div class="t">${escapeHtml(i.fixed.name)}</div>${h > 30 ? whereHtml(i.fixed.notes) : ''}<div class="grip top"></div><div class="grip bottom"></div></div>`;
         });
         // Work first, so its meetings draw on top of it.
         all.filter(i => i.block).sort((a, b) => !!a.host - !!b.host).forEach(i => {
@@ -2730,7 +2740,7 @@
           col += `
             <div class="dblock ${look} ${b.done ? 'done' : ''} ${b.notion_id ? 'linked' : ''}" data-block="${b.id}" style="${box}" title="${escapeHtml(b.title + (notes && '\n\n' + notes))}">
               <div class="t">${nameHtml(b.title)}${notes ? POP_ICONS.notes.replace('<svg', '<svg class="has-notes"') : ''}</div>
-              ${when}
+              ${when}${when && whereHtml(notes)}
               <div class="acts">
                 <button data-act="done" title="${b.done ? 'Show it again' : 'Fade this block'}">✓</button>
                 <button data-act="remove" title="Take off the timeline">×</button>
