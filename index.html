@@ -549,7 +549,7 @@
     .day-allday .trip-badge { position: static; font-size: 12px; padding: 2px 8px; border-radius: 4px; color: #fff; }
     .day-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
     .day-scroll { flex: 1; overflow-y: auto; min-height: 0; padding-top: 8px; }
-    .day-timeline { position: relative; margin-left: 52px; border-left: 1px solid var(--line); }
+    .day-timeline { position: relative; margin-left: 52px; border-left: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
     .day-hour { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
     .day-hour.half { border-top-style: dashed; border-top-color: #EFE9DF; }
     .day-hour span { position: absolute; left: -52px; width: 44px; text-align: right; top: -7px; font-size: 11px; color: var(--muted); }
@@ -589,8 +589,7 @@
     .dblock.short .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .dblock.short .acts { top: 0; bottom: 0; }
     .dblock.short .acts button { height: auto; }
-    .dblock.fixed .grip { height: 10px; }   /* calendar entries do not move, so their edges stay full size */
-    .dblock.fixed { cursor: default; color: #fff; border: none; padding-right: 8px; opacity: .92; z-index: 2; }
+    .dblock.fixed { color: #fff; border: none; padding-right: 8px; opacity: .92; z-index: 2; }
     .dblock.dragging, .dcard.dragging { opacity: .85; box-shadow: 0 6px 16px rgba(0,0,0,.18); z-index: 50; pointer-events: none; }
     body.copying, body.copying * { cursor: copy !important; }
     .drag-ghost { position: fixed; z-index: 1000; pointer-events: none; width: 240px; opacity: .9; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
@@ -598,7 +597,6 @@
     .dblock.draft { pointer-events: none; border: 1.5px dashed var(--ink-soft); z-index: 5; padding-right: 8px; box-shadow: 0 4px 14px rgba(46,42,38,.14); }
     .dblock .has-notes { display: inline-block; width: 10px; height: 10px; margin-left: 5px; vertical-align: -1px; color: var(--ink-soft); }
     .dblock.preview { pointer-events: none; border: 1.5px dashed var(--ink); background: rgba(255,255,255,.6); z-index: 5; padding-right: 8px; }
-    .day-timeline { cursor: crosshair; }
     .day-drop-line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ink); z-index: 5; pointer-events: none; }
     body.day-mode .calendar-wrapper, body.day-mode .legend { display: none; }
     .day-phone-nav { display: none; }
@@ -2631,7 +2629,7 @@
         : notionState === 'no_token' || notionState === 'expired' ? notionKeyNote()
         : notionState === 'error' ? (boardAt ? `Notion is not answering. Showing cards from ${fmtClock(boardAt)}.` : 'Could not read Notion. Try ↻ Refresh.')
         : cards.length ? (isMobile ? 'Drag a card onto a time, or tap it and then tap a time. For something on the calendar only, drag down on an empty spot.'
-          : 'Drag a card onto a time, or a block back here. Hold Option or Command to keep the card here too. For something on the calendar only, double-click an empty spot, or drag down on it.')
+          : 'Drag a card onto a time, or a block back here. Hold Option or Command to keep the card here too. For something on the calendar only, double-click an empty spot.')
         : dayCards.length ? 'Everything is on the timeline.'
         : weekMode ? 'Nothing in Now, Today, Next or Paused dated in these days.' : 'Nothing dated this day.';
     }
@@ -4536,31 +4534,29 @@
       if (e.button !== 0 || e.target.closest('button, input, form, a, [contenteditable="true"]')) return;
       const card = e.target.closest('.dcard, .bcard[data-card]');
       const blockEl = e.target.closest('.dblock[data-block]');
-      // A timed calendar entry's top or bottom edge changes its time (her ask 2026-12-13).
-      const tripGrip = !card && !blockEl && e.target.closest('.dblock[data-trip] .grip');
-      if (tripGrip) {
-        const el = tripGrip.closest('.dblock'), trip = dayTrips.find(x => String(x.id) === el.dataset.trip);
-        const tm = trip && timeFromName(trip.name);
-        if (!tm) return;
-        dd = { kind: tripGrip.classList.contains('top') ? 'resizeTop' : 'resize', el, trip, block: { start_min: tm.start, end_min: tm.end },
-               x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse' };
-        if (dd.touch) dd.timer = setTimeout(() => dayDragStart(), 300);
-        return;
-      }
-      // Press on an empty spot and drag down to draw a new block.
-      if (!card && !blockEl && e.target.closest('#dayTimeline, .day-col')) {   // the column may be off the page: closing a box redraws it
-        dd = { kind: 'create', day: timelineDayAt(e.clientX), startMin: slotAt(e.clientY), closing: popPress, x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse' };
-        if (dd.touch) dd.timer = setTimeout(() => dayDragStart(), 300);
-        return;
-      }
-      if (!card && !blockEl) return;
-      const grip = e.target.closest('.grip');
+      const grip = !card && e.target.closest('.grip');
       const kind = card ? 'card' : grip ? (grip.classList.contains('top') ? 'resizeTop' : 'resize') : 'move';
-      const b = blockEl && dayBlocks.find(x => x.id === blockEl.dataset.block);
-      dd = { kind, el: card || blockEl, cardId: card && card.dataset.card, block: b,
+      // A timed calendar entry moves like a block, to another time or day (her
+      // ask 2026-12-16); its edges change its time (2026-12-13).
+      const tripEl = !card && !blockEl && e.target.closest('.dblock[data-trip]');
+      const el = card || blockEl || tripEl;
+      // An empty spot: a tap adds a block there, and a long press draws one.
+      // With a mouse it takes a double-click; drawing got in the way of
+      // dragging (her asks 2026-12-16).
+      if (!el && e.pointerType !== 'mouse' && e.target.closest('#dayTimeline, .day-col')) {   // the column may be off the page: closing a box redraws it
+        dd = { kind: 'create', day: timelineDayAt(e.clientX), startMin: slotAt(e.clientY), closing: popPress, x: e.clientX, y: e.clientY, live: false, touch: true };
+        dd.timer = setTimeout(() => dayDragStart(), 300);
+        return;
+      }
+      if (!el) return;
+      const trip = tripEl && dayTrips.find(x => String(x.id) === tripEl.dataset.trip), tm = trip && timeFromName(trip.name);
+      if (tripEl && !tm) return;
+      const b = trip ? { day: trip.start_date.slice(0, 10), start_min: tm.start, end_min: tm.end }
+        : blockEl && dayBlocks.find(x => x.id === blockEl.dataset.block);
+      dd = { kind, el, cardId: card && card.dataset.card, block: b, trip,
              // With Option or Command held: a block drags a copy and stays; a
              // To do card goes on the timeline and stays in the list too.
-             copy: ['move', 'card'].includes(kind) && (e.altKey || e.metaKey),
+             copy: !trip && ['move', 'card'].includes(kind) && (e.altKey || e.metaKey),
              onBoard: !!(card && card.classList.contains('bcard')),
              x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse',
              grabMin: b ? minuteAt(e.clientY) - b.start_min : 0 };
@@ -4647,6 +4643,12 @@
       if (line.parentNode !== col) col.appendChild(line);
       line.style.top = (min - DAY_START) * pxPerMin + 'px';
     }
+    // Where a moved block starts. It keeps its own minutes (a 1:55pm flight
+    // moved to another day stays at 1:55pm).
+    function movedStart(d, clientY) {
+      const { start_min, end_min } = d.block, by = snap(minuteAt(clientY) - d.grabMin - start_min);
+      return by ? clampStart(start_min + by, end_min - start_min) : start_min;
+    }
     window.addEventListener('pointermove', (e) => {
       if (!dd) return;
       if (!dd.live) {
@@ -4679,8 +4681,7 @@
           else dayCardsEl.querySelectorAll('.sdrop').forEach(n => n.remove());
         }
       } else if (dd.kind === 'move') {
-        const len = dd.block.end_min - dd.block.start_min;
-        const start = clampStart(snap(minuteAt(e.clientY) - dd.grabMin), len);
+        const start = movedStart(dd, e.clientY);
         // On the Week tab a block can move to another day.
         const col = colOf(timelineDayAt(e.clientX));
         if (dd.el.parentNode !== col) { col.appendChild(dd.el); dd.el.style.left = '4px'; dd.el.style.width = 'calc(100% - 8px)'; }
@@ -4691,7 +4692,7 @@
           const dx = Math.max(cr.left + 4 - dd.r0.left, Math.min(cr.right - 4 - dd.r0.right, e.clientX - dd.x));
           dd.el.style.transform = `translateX(${dx}px)`;
         } else dd.el.style.transform = '';
-        const onTimeline = overTimeline(e.clientX, e.clientY);
+        const onTimeline = dd.trip || overTimeline(e.clientX, e.clientY);
         dd.el.style.opacity = onTimeline ? '' : '.35';
         daySideEl.classList.toggle('drop-into', !dd.copy && !onTimeline && overDaySide(e.clientX, e.clientY));
       } else {
@@ -4729,9 +4730,6 @@
       if (d.kind === 'create') {
         const [s, e2] = d.live ? drawRange(d, e.clientY) : [d.startMin, Math.min(DAY_END, d.startMin + DEFAULT_LEN)];
         dayDragEnd();
-        // With a mouse, a plain click adds nothing: it takes a double-click
-        // (her ask 2026-12-16: one click "feels a little sensitive") or a drag.
-        if (!d.live && !d.touch) return;
         // A tap with a card picked places that card (the click handler does it).
         if (!d.live && selectedCard) return;
         if (!d.live && d.closing) return;   // the tap only closed the box that was open
@@ -4759,7 +4757,7 @@
       const col = onBoard && !over ? columnAt(e.clientX, e.clientY) : null;
       const slot = onBoard && col ? showDropSlot(col, e.clientY) : null;
       const listSlot = d.kind === 'card' && !onBoard && !boardMode && !over && overSideList(e.clientX, e.clientY) ? sideSlot(d, e.clientY, false) : null;
-      const toList = d.kind === 'move' && !d.copy && !over && overDaySide(e.clientX, e.clientY);
+      const toList = d.kind === 'move' && !d.copy && !d.trip && !over && overDaySide(e.clientX, e.clientY);
       dayDragEnd();
       if (d.kind === 'card') {
         const part = !onBoard && (d.copy || e.altKey || e.metaKey);
@@ -4773,7 +4771,9 @@
       }
       if (d.kind === 'move') {
         const len = d.block.end_min - d.block.start_min;
-        const start = clampStart(snap(m - d.grabMin), len), day = timelineDayAt(e.clientX);
+        const start = movedStart(d, e.clientY), day = timelineDayAt(e.clientX);
+        // Let go off the timeline, a calendar entry goes back where it was.
+        if (d.trip) { if (over) setTripTime(d.trip, start, start + len, day); else renderDay(); return; }
         if (d.copy) { if (over) duplicateBlock(d.block, day, start); else renderDay(); return; }
         if (toList) { blockToList(d.block); return; }
         if (!over) { removeBlock(d.block); return; }
@@ -4791,16 +4791,17 @@
     });
 
     // A calendar entry's time lives in its name, so a new time is written there.
-    async function setTripTime(t, s, e) {
-      const old = t.name, name = nameWithTime(old, s, e);
-      const listed = trips.find(x => x.id === t.id);
-      if (name === old) { renderDay(); return; }
-      t.name = name;
-      if (listed) listed.name = name;
-      remember(old, () => putTrips(db => [db.from('trips').update({ name: old }).eq('id', t.id)]));
-      renderDay();
-      const saved = await writeBlock(db => db.from('trips').update({ name }).eq('id', t.id).select(), 'change its time');
-      if (!saved) { t.name = old; if (listed) listed.name = old; renderDay(); }
+    async function setTripTime(t, s, e, day = t.start_date.slice(0, 10)) {
+      const tm = timeFromName(t.name), change = {};
+      if (s !== tm.start || e !== tm.end) change.name = nameWithTime(t.name, s, e);
+      if (day !== t.start_date.slice(0, 10)) change.start_date = change.end_date = day;
+      if (!Object.keys(change).length) { renderDay(); return; }
+      const was = only(t, Object.keys(change)), listed = trips.find(x => x.id === t.id);
+      const put = v => { Object.assign(t, v); if (listed) Object.assign(listed, v); renderDay(); };
+      remember(t.name, () => putTrips(db => [db.from('trips').update(was).eq('id', t.id)]));
+      put(change);
+      const saved = await writeBlock(db => db.from('trips').update(change).eq('id', t.id).select(), 'move it');
+      if (!saved) put(was);
     }
 
     // One box for a new block, a block on the timeline, and a card in the Day
