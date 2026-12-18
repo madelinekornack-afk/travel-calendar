@@ -31,6 +31,11 @@
 // `create` dates a new card (today unless a day is sent), and `list` and
 // `board` give today's date to any open card made without one, as cards
 // added in the Notion app or on the phone are.
+// Back to Today (her ask 2026-12-18): a Now or Today card the calendar sends
+// to Next because its day is later comes back to Today on that day. Table
+// card_returns (RLS on, no policies: only this function reads it) holds
+// those cards. `schedule` and `create` record one, `move` (a column she
+// picked by hand) forgets it, and `board` brings back the ones due.
 //
 // The Notion key comes from the NOTION_TOKEN secret, or else from app_secrets
 // (RLS on, no policies, so only this function's service role can read it);
@@ -149,6 +154,36 @@ async function dateUndated(token: string, cards: any[]) {
     try {
       await notion(token, `pages/${c.id}`, "PATCH", { properties: { date: { date: { start: today } } } });
       c.date = today;
+    } catch { /* tried again on the next load */ }
+  }));
+  return cards;
+}
+
+// Records, moves or forgets a card's return to Today after a date change.
+// `status` is what the page sent: "Next" with a later day records it; any
+// other status, or today or a past day, forgets it; with no status a card
+// already waiting keeps waiting, for its new day.
+async function keepReturn(id: string, status: unknown, day: unknown) {
+  const later = typeof day === "string" && DAY.test(day) && day > todayPT();
+  const rows = admin.from("card_returns");
+  const { error } = status === "Next" && later ? await rows.upsert({ card_id: id, day })
+    : status || !later ? await rows.delete().eq("card_id", id)
+    : await rows.update({ day }).eq("card_id", id);
+  if (error) console.error("card_returns:", error.message);
+}
+// Cards whose day has come go back to Today, unless she moved them out of
+// Next by hand since. A card Notion will not change waits for the next load.
+async function returnDue(token: string, cards: any[]) {
+  const { data, error } = await admin.from("card_returns").select("card_id").lte("day", todayPT());
+  if (error) { console.error("card_returns:", error.message); return cards; }
+  await Promise.all((data || []).map(async ({ card_id }) => {
+    const c = cards.find((x) => x.id === card_id);
+    try {
+      if (c?.status === "Next") {
+        await notion(token, `pages/${c.id}`, "PATCH", { properties: { Status: { status: { name: "Today" } } } });
+        c.status = "Today";
+      }
+      await admin.from("card_returns").delete().eq("card_id", card_id);
     } catch { /* tried again on the next load */ }
   }));
   return cards;
@@ -399,6 +434,7 @@ Deno.serve(async (req) => {
       const properties: any = { date: { date: { start: b.day } } };
       if (b.status && STATUSES.includes(b.status)) properties.Status = { status: { name: b.status } };
       await notion(token, `pages/${need(b.id, "id")}`, "PATCH", { properties });
+      await keepReturn(b.id, b.status, b.day);
       return json({ ok: true });
     }
 
@@ -412,7 +448,7 @@ Deno.serve(async (req) => {
     // ----- Board tab -----
     // Every card, Done included: her Notion board shows a Done column (2026-12-08).
     if (action === "board") {
-      const cards = await dateUndated(token, await query(token, undefined));
+      const cards = await returnDue(token, await dateUndated(token, await query(token, undefined)));
       return json({ cards, at: new Date().toISOString() });
     }
 
@@ -448,6 +484,7 @@ Deno.serve(async (req) => {
         parent: { type: "data_source_id", data_source_id: DS },
         properties: { Name: { title: text(title) }, Status: { status: { name: b.status } }, date: { date: { start: day } } },
       });
+      if (b.status === "Next" && day > todayPT()) await keepReturn(p.id, "Next", day);
       return json({ card: card(p) });
     }
 
@@ -461,6 +498,7 @@ Deno.serve(async (req) => {
     if (action === "move") {
       if (!STATUSES.includes(b.status)) return json({ error: "bad_request" }, 400);
       const p = await notion(token, `pages/${need(b.id, "id")}`, "PATCH", { properties: { Status: { status: { name: b.status } } } });
+      await keepReturn(p.id, b.status, null);
       return json({ card: card(p) });
     }
 

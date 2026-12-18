@@ -2841,18 +2841,22 @@
     }
 
     // A card's Notion date becomes `day`. A card from Next, Paused or Backlog
-    // put on today moves to Today.
+    // put on today moves to Today; a Now or Today card put on a later day
+    // moves to Next (see setCardDate).
     function scheduleCard(cardId, day, extra = {}) {
       const card = boardCards.find(c => c.id === cardId);
       const today = toLocalDateStr(new Date());
       const toToday = !!card && !isOpenStatus(card.status) && day === today;
+      const toNext = !!card && isOpenStatus(card.status) && day > today;
       if (card && (toToday || (day >= today && dayOf(card) !== day))) {
         const was = { date: card.date, status: card.status };
         remember(card.title, () => putCard(cardId, was));
       }
-      if (toToday) card.status = 'Today';
+      const status = toToday ? 'Today' : toNext ? 'Next' : null;
+      if (status) card.status = status;
       if (card && day >= today) card.date = day;   // what Notion gets below
-      notionSync({ action: 'schedule', id: cardId, day, ...extra, ...(toToday ? { status: 'Today' } : {}) });
+      notionSync({ action: 'schedule', id: cardId, day, ...extra, ...(status ? { status } : {}) });
+      if (toNext) redrawCards();
     }
 
     // A meeting is a block in the Work color (her ask 2026-12-15: meetings go
@@ -3312,14 +3316,16 @@
         </div>`;
     }
 
-    // A Now or Today card given a date past the five days from today goes to
-    // Next (her note 2026-12-14: it left the Week tab's To do list but stayed
-    // in Today on the Board). A toast says so, with Undo.
-    const pastTheWeek = day => day > daysFrom(toLocalDateStr(new Date()))[WEEK_DAYS - 1];
+    // A Now or Today card given a later day goes to Next, never Paused (her
+    // asks 2026-12-14, then 2026-12-18 for any later day: "if i move things
+    // from today on the other tabs, move it from this column in to next").
+    // On that day it comes back to Today (notion-day keeps card_returns).
+    // A toast says so, with Undo.
+    const laterDay = day => day > toLocalDateStr(new Date());
     async function setCardDate(id, day) {
       const c = boardCards.find(x => x.id === id);
       if (!c || isTmp(id) || !/^\d{4}-\d{2}-\d{2}$/.test(day || '') || dayOf(c) === day || !notionReady()) return;
-      const old = c.date, from = c.status, toNext = isOpenStatus(from) && pastTheWeek(day), t = turn;
+      const old = c.date, from = c.status, toNext = isOpenStatus(from) && laterDay(day), t = turn;
       const put = (date, status) => { c.date = date; c.status = status; sortByDate(); redrawCards(); };
       remember(c.title, () => putCard(id, { date: old, ...(toNext ? { status: from } : {}) }));
       put(day, toNext ? 'Next' : from);
@@ -4326,8 +4332,8 @@
     }
     // + Add a card under the To do list (her ask 2026-12-14): the card shows
     // in the list and in Today on the Board. It is dated the day shown, or
-    // today on five days that hold today (and on days gone by). Past those
-    // five days it goes to Next, as any card dated there does.
+    // today on five days that hold today (and on days gone by). Dated a later
+    // day, it goes to Next, as any card dated there does.
     const sideAddEl = document.getElementById('sideAdd'), sideAddBtn = document.getElementById('sideAddBtn');
     window.openSideAdd = () => {
       if (!notionReady()) return;
@@ -4341,7 +4347,7 @@
       if (!v.text) return;
       const today = toLocalDateStr(new Date()), days = viewDays();
       const day = days.includes(today) || days[0] < today ? today : days[0];
-      createCard(pastTheWeek(day) ? 'Next' : 'Today', v.text, v.rich, day);
+      createCard(laterDay(day) ? 'Next' : 'Today', v.text, v.rich, day);
       if (!days.includes(day)) showToast('Added to today.');
     }
     function closeSideAdd() {
