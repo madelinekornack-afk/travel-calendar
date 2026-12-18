@@ -27,6 +27,10 @@
 // Tags (2026-12-08): `schema` lists the Tag options with their Notion colors,
 // and `tags` sets a card's tags. Only existing options are offered; new tags
 // are made in Notion.
+// Dates (her rule 2026-12-17): no card outside Done is ever without a date.
+// `create` dates a new card (today unless a day is sent), and `list` and
+// `board` give today's date to any open card made without one, as cards
+// added in the Notion app or on the phone are.
 //
 // The Notion key comes from the NOTION_TOKEN secret, or else from app_secrets
 // (RLS on, no policies, so only this function's service role can read it);
@@ -132,6 +136,22 @@ async function query(token: string, filter: unknown) {
     cursor = res.has_more ? res.next_cursor : undefined;
   } while (cursor);
   return out.map(card);
+}
+
+// Her day, not the server's: Notion dates are plain days in Pacific time.
+const todayPT = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+// Gives today's date to every open card that has none. A card Notion will
+// not change stays undated until the next load.
+async function dateUndated(token: string, cards: any[]) {
+  const today = todayPT();
+  await Promise.all(cards.filter((c) => !c.date && c.status !== "Done").map(async (c) => {
+    try {
+      await notion(token, `pages/${c.id}`, "PATCH", { properties: { date: { date: { start: today } } } });
+      c.date = today;
+    } catch { /* tried again on the next load */ }
+  }));
+  return cards;
 }
 
 // The checklist is the card page's to-do blocks: top-level ones and the
@@ -369,7 +389,7 @@ Deno.serve(async (req) => {
 
     // ----- Day tab (unchanged behavior) -----
     if (!action || action === "list") {
-      const cards = await query(token, { or: ["Now", "Today"].map((s) => ({ property: "Status", status: { equals: s } })) });
+      const cards = await dateUndated(token, await query(token, { or: ["Now", "Today"].map((s) => ({ property: "Status", status: { equals: s } })) }));
       return json({ cards });
     }
 
@@ -392,7 +412,7 @@ Deno.serve(async (req) => {
     // ----- Board tab -----
     // Every card, Done included: her Notion board shows a Done column (2026-12-08).
     if (action === "board") {
-      const cards = await query(token, undefined);
+      const cards = await dateUndated(token, await query(token, undefined));
       return json({ cards, at: new Date().toISOString() });
     }
 
@@ -423,9 +443,10 @@ Deno.serve(async (req) => {
     if (action === "create") {
       const title = String(b.title || "").trim();
       if (!title || !STATUSES.includes(b.status)) return json({ error: "bad_request" }, 400);
+      const day = DAY.test(String(b.day || "")) ? b.day : todayPT();
       const p = await notion(token, "pages", "POST", {
         parent: { type: "data_source_id", data_source_id: DS },
-        properties: { Name: { title: text(title) }, Status: { status: { name: b.status } } },
+        properties: { Name: { title: text(title) }, Status: { status: { name: b.status } }, date: { date: { start: day } } },
       });
       return json({ card: card(p) });
     }
