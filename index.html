@@ -2228,14 +2228,36 @@
     let selectedCard = null;
     // On the Day and Week tabs an hour is 90px, so a 15-minute block shows its
     // name; the rest of the day is a scroll away (her ask 2026-12-14, in place
-    // of fitting 6am to 8pm). Phones keep HOUR_PX.
-    const pxPerMin = isMobile ? HOUR_PX / 60 : 1.5;
+    // of fitting 6am to 8pm). On a phone three hours fill the screen under the
+    // header (her ask 2026-12-18: "only shows like 3 hours at a time").
+    const PHONE_HOURS = 3;
+    const phoneTop = () => document.querySelector('.header').offsetHeight;
+    const pxPerMin = isMobile ? Math.max(HOUR_PX, (window.innerHeight - phoneTop()) / PHONE_HOURS) / 60 : 1.5;
     const OPEN_AT = 8 * 60;
-    // Week and Day open at 8am; earlier hours are a scroll up.
+    // Week and Day open at 8am; earlier hours are a scroll up. On a phone the
+    // page scrolls instead, and today opens an hour before now, so the screen
+    // shows that hour and the two after it.
     function scrollTimeline() {
-      if (isMobile) return;
-      document.getElementById('dayScroll').scrollTop = (OPEN_AT - DAY_START) * pxPerMin;
+      if (!isMobile) { document.getElementById('dayScroll').scrollTop = (OPEN_AT - DAY_START) * pxPerMin; return; }
+      if (boardMode) return;
+      const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+      phoneAim = dayDate !== toLocalDateStr(now) ? OPEN_AT
+        : Math.max(DAY_START, Math.min(DAY_END - PHONE_HOURS * 60, nowMin - 60));
+      aimPhone();
     }
+    // The cards and all-day entries above the hours load after the page
+    // opens and push them down, so the phone keeps the hour it aimed at in
+    // place until she scrolls.
+    let phoneAim = null, aimedY = 0;
+    function aimPhone() {
+      const tl = document.getElementById('dayTimeline');
+      window.scrollTo(0, tl.getBoundingClientRect().top + window.scrollY - phoneTop() + (phoneAim - DAY_START) * pxPerMin);
+      aimedY = window.scrollY;
+    }
+    if (isMobile) new ResizeObserver(() => {
+      if (phoneAim == null) return;
+      if (window.scrollY === aimedY && dayMode && !boardMode) aimPhone(); else phoneAim = null;
+    }).observe(document.getElementById('dayView'));
     // While a block or card drags near the top or bottom, the hours scroll.
     function timelineEdgeScroll(y) {
       const sc = document.getElementById('dayScroll'), r = sc.getBoundingClientRect();
@@ -5175,7 +5197,13 @@
       if (dayDate === lastToday) { dayDate = now; if (dayMode) loadDay(); }
       lastToday = now;
     }
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) rollToToday(); });
+    // Back on the phone after 10 minutes or more: show the hours around now again.
+    let hiddenAt = Date.now();
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      rollToToday();
+      if (isMobile && dayMode && Date.now() - hiddenAt >= 10 * 60e3) scrollTimeline();
+    });
 
     window.closeModal = () => {
       document.getElementById('tripModal').classList.remove('active');
