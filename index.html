@@ -3240,7 +3240,8 @@
     const byDayCmp = (a, b) => byDay(a) < byDay(b) ? -1 : byDay(a) > byDay(b) ? 1 : 0;
     const sortByDate = () => boardCards.sort(byDayCmp);
 
-    // A new card is dated today (her default); she changes it in the panel.
+    // A new card is dated today (her default; never undated, her rule
+    // 2026-12-17); she changes it in the panel.
     // Bold typed in the add box (`rich`) goes to Notion right after the card
     // is made. Each card typed is its own undo step.
     function createCard(status, title, rich = null, day = toLocalDateStr(new Date())) {
@@ -3252,13 +3253,12 @@
       boardCards.push(temp);
       sortByDate();
       redrawCards();
-      const made = boardWrite({ action: 'create', status, title }, 'add it',
+      const made = boardWrite({ action: 'create', status, title, day }, 'add it',
         () => { boardCards = boardCards.filter(x => x !== temp); redrawCards(); }).then(r => {
         if (!r || !r.card) return null;
         Object.assign(temp, r.card, { date: day, rich: rich || undefined, color, tags });
         redrawCards();
         if (rich) boardWrite({ action: 'rename', id: temp.id, title, rich }, 'bold the name');
-        boardWrite({ action: 'schedule', id: temp.id, day }, 'date it');
         if (color) boardWrite({ action: 'color', id: temp.id, color }, 'set its color');
         if (tags.length) boardWrite({ action: 'tags', id: temp.id, tags }, 'set its tags');
         const lines = notes.split('\n').filter(l => l.trim()).map((text, i) => ({ k: 'n' + i, id: null, kind: 'text', text: text.trim(), rich: null, checked: false, depth: 0 }));
