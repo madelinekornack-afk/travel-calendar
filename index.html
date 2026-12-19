@@ -2267,9 +2267,8 @@
     }
 
     // Card colors began as the rules of "View I use" in her Notion app, in the
-    // same order: the first match wins. Grey for Paused (her "waiting" column)
-    // and Backlog beats the Ask Phil tag; "Ask Phil" typed in the name stays
-    // blue everywhere. Maxinomics is green, as in Notion (her pick 2026-12-14,
+    // same order: the first match wins. "Ask Phil" typed in the name is blue
+    // everywhere but Paused and Backlog (grey, see boardColor). Maxinomics is green, as in Notion (her pick 2026-12-14,
     // after a day of slate). The last two rules group the rest by name, from
     // the names she uses: out of the house, then Maddy things (not Maxinomics,
     // not out of the house).
@@ -2277,7 +2276,6 @@
     const tagged = (c, tag) => (c.tags || []).includes(tag);
     const COLOR_RULES = [
       [c => nameHas(c, 'Ask Phil'), 'c-phil'],
-      [c => c.status === 'Paused' || c.status === 'Backlog', 'c-grey'],
       [c => nameHas(c, 'M -'), 'c-m'],
       [c => tagged(c, 'Ask Phil'), 'c-phil'],
       [c => tagged(c, 'Maxinomics'), 'c-m'],
@@ -2296,9 +2294,10 @@
     const pickName = name => OLD_PICKS[name] || name || '';
     const colorName = cls => (PICK_COLORS.find(([, c]) => c === cls) || [''])[0];
     const pickedClass = name => (PICK_COLORS.find(([n]) => n === pickName(name)) || [])[1] || '';
-    // A Paused card is always grey, whatever color was picked (her ask
-    // 2026-12-13); its pick shows again when it leaves Paused.
-    const boardColor = c => c.status === 'Paused' ? 'c-grey' : pickedClass(c.color) || (COLOR_RULES.find(([test]) => test(c)) || [, ''])[1];
+    // A Paused or Backlog card is always grey, whatever color was picked or
+    // its name says (her asks 2026-12-13 for Paused, 2026-12-19 for Backlog:
+    // "not random pops of purple"); its color shows again when it leaves.
+    const boardColor = c => c.status === 'Paused' || c.status === 'Backlog' ? 'c-grey' : pickedClass(c.color) || (COLOR_RULES.find(([test]) => test(c)) || [, ''])[1];
     const cardColor = (title, tags = [], color) => boardColor({ title, tags, color });
     const ownColor = (title, tags = []) => /^work\b/i.test(title.trim()) ? 'c-brown' : cardColor(title.trim(), tags);
     const fmtMin = m => {
