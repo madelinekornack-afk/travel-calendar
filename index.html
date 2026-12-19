@@ -591,7 +591,8 @@
     .dblock.short .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .dblock.short .acts { top: 0; bottom: 0; }
     .dblock.short .acts button { height: auto; }
-    .dblock.fixed { color: #fff; border: none; padding-right: 8px; opacity: .92; z-index: 2; }
+    .dblock.fixed { color: #fff; border: none; padding-right: 30px; opacity: .92; z-index: 2; }
+    .dblock.fixed.done { opacity: .5; }   /* a calendar entry she checked off (her ask 2026-12-18) */
     .dblock.dragging, .dcard.dragging { opacity: .85; box-shadow: 0 6px 16px rgba(0,0,0,.18); z-index: 50; pointer-events: none; }
     /* Blocks picked to move together, and the box drawn to pick them (her ask 2026-12-17). */
     .dblock.picked { outline: 2px solid var(--ink); outline-offset: 1px; }
@@ -2145,7 +2146,7 @@
     }, true);
 
     // Puts calendar entries back: `write` makes the queries, then they reload.
-    const TRIP_COLS = ['name', 'start_date', 'end_date', 'created_by', 'calendar', 'notes', 'position'];
+    const TRIP_COLS = ['name', 'start_date', 'end_date', 'created_by', 'calendar', 'notes', 'position', 'done'];
     async function putTrips(write) {
       const db = getWriteClient();
       if (!db) return;
@@ -2751,7 +2752,8 @@
         let col = '';
         all.filter(i => i.fixed).forEach(i => {
           const h = Math.max(18, (i.e - i.s) * pxPerMin - 2);
-          col += `<div class="dblock fixed trip-badge ${i.fixed.created_by || 'unset'}" data-trip="${i.fixed.id}" style="${pos(i)};height:${h}px"><div class="t">${escapeHtml(i.fixed.name)}</div>${h > 30 ? whereHtml(i.fixed.notes) : ''}<div class="grip top"></div><div class="grip bottom"></div></div>`;
+          const t = i.fixed, short = h < 24;
+          col += `<div class="dblock fixed trip-badge ${t.created_by || 'unset'} ${t.done ? 'done' : ''} ${short ? 'short' : ''}" data-trip="${t.id}" style="${pos(i)};height:${h}px"><div class="t">${escapeHtml(t.name)}</div>${h > 30 ? whereHtml(t.notes) : ''}<div class="acts"><button data-act="done" title="${t.done ? 'Not done' : 'Done'}">✓</button></div><div class="grip top"></div><div class="grip bottom"></div></div>`;
         });
         // Work first, so its meetings draw on top of it.
         all.filter(i => i.block).sort((a, b) => !!a.host - !!b.host).forEach(i => {
@@ -4551,9 +4553,11 @@
       toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 7000 : 4500);
     }
 
-    // Buttons on a block.
+    // Buttons on a block, and the ✓ on a timed calendar entry.
     document.getElementById('dayTimeline').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-act]');
+      const tripEl = btn && e.target.closest('.dblock[data-trip]');
+      if (tripEl) { const t = dayTrips.find(x => String(x.id) === tripEl.dataset.trip); if (t) setTripDone(t); return; }
       const blockEl = e.target.closest('.dblock[data-block]');
       if (btn && blockEl) {
         const b = dayBlocks.find(x => x.id === blockEl.dataset.block);
@@ -4931,6 +4935,17 @@
       remember(t.name, () => putTrips(db => [db.from('trips').update(was).eq('id', t.id)]));
       put(change);
       const saved = await writeBlock(db => db.from('trips').update(change).eq('id', t.id).select(), 'move it');
+      if (!saved) put(was);
+    }
+
+    // ✓ on a timed calendar entry fades it, like a block, so she can check off
+    // an appointment that is over (her ask 2026-12-18). It stays on the calendar.
+    async function setTripDone(t) {
+      const change = { done: !t.done }, was = { done: !!t.done }, listed = trips.find(x => x.id === t.id);
+      const put = v => { Object.assign(t, v); if (listed) Object.assign(listed, v); renderDay(); };
+      remember(t.name, () => putTrips(db => [db.from('trips').update(was).eq('id', t.id)]));
+      put(change);
+      const saved = await writeBlock(db => db.from('trips').update(change).eq('id', t.id).select(), 'check it off');
       if (!saved) put(was);
     }
 
