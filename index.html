@@ -34,7 +34,7 @@
       --flight: #A9C0D6;
       --hotel: #A9C0D6;
       --appt: #D9A441;
-      --plans: #AFC2A0;
+      --plans: #B76E7E;
       --me-bg: #EBE3F1;   /* Maddy things on the Day, Week and Board tabs */
       --me-line: #CFC0DB;
       --maxi: #4A4F57;
@@ -508,7 +508,7 @@
     .dcard .bdate:hover { color: var(--ink); }
     .dcard.selected { box-shadow: 0 0 0 2px var(--ink); }
     .dcard .st { font-size: 10px; font-weight: 600; color: #4E8A5F; text-transform: uppercase; margin-right: 4px; }
-    /* Six groups (her ask 2026-12-14: fewer colors). Appointments are solid
+    /* Seven groups (her ask 2026-12-14: fewer colors). Appointments are solid
        dark yellow (--appt), as calendar entries and as a pick for a block or a
        card (her ask 2026-12-16); anything out of the house is the light yellow
        of the same hue. If one changes, change the other with it. */
@@ -519,6 +519,11 @@
     .dblock.c-appt :is(.t, .when, .where, .has-notes) { color: #fff; }
     :is(.dcard, .bcard).c-appt { --muted: #4F4326; --accent: #7A2E16; }   /* small text stays readable on the dark yellow */
     .dcard.c-appt .st { color: var(--muted); }
+    /* Activity / Plans: her color from the Calendar tab, and it follows if she
+       changes it there; --plans-on is the text that reads on it. */
+    :is(.dcard, .dblock, .bcard, .sw).c-plans { background: color-mix(in srgb, var(--plans) 92%, var(--paper)); border-color: transparent; }
+    :is(.dcard, .dblock, .bcard).c-plans { --muted: var(--plans-on); --accent: var(--plans-on); color: var(--plans-on); }
+    :is(.dcard, .dblock).c-plans :is(.when, .where, .has-notes, .st) { color: inherit; }
     :is(.dcard, .dblock, .bcard, .sw).c-me { background: var(--me-bg); border-color: var(--me-line); }   /* Maddy things */
     :is(.dcard, .dblock, .bcard, .sw).c-phil { background: #E3EDF4; border-color: #C9DBE7; }    /* Ask Phil */
     :is(.dcard, .dblock, .bcard, .sw).c-grey { background: #F4F1EC; border-color: #E6E0D6; }    /* Paused, Backlog */
@@ -1300,7 +1305,7 @@
     // then "add and delete categories"). COLORS above is only the first list,
     // for before the table loads. A key never changes; a new category gets a
     // made-up one ("c-" and a few letters), which is also its CSS class.
-    const TYPE_DEFAULTS = { trip: '#A9C0D6', flight: '#A9C0D6', hotel: '#A9C0D6', appt: '#D9A441', plans: '#AFC2A0',
+    const TYPE_DEFAULTS = { trip: '#A9C0D6', flight: '#A9C0D6', hotel: '#A9C0D6', appt: '#D9A441', plans: '#B76E7E',
       maxi: '#4A4F57', period: '#B76E7E', longform: '#C8664A', short: '#D9A441', shoot: '#3F7F8C', event: '#7A5C99', ad: '#6B8E4E' };
     // Any category can be deleted (her ask 2026-12-21: "delete any of the
     // colors"). A few keys have a job, so deleting one says what changes: travel
@@ -2575,7 +2580,7 @@
     // 2026-12-14; picks of a color that is gone show as the group they meant
     // (OLD_PICKS for cards, OLD_CLASSES for blocks).
     const PICK_COLORS = [['brown', 'c-brown', 'Work'], ['green', 'c-m', 'Maxinomics'], ['yellow', 'c-ret', 'Out of the house'],
-                         ['gold', 'c-appt', 'Appointment'], ['pink', 'c-me', 'Maddy things'], ['blue', 'c-phil', 'Ask Phil']];
+                         ['gold', 'c-appt', 'Appointment'], ['rose', 'c-plans', 'Activity / Plans'], ['pink', 'c-me', 'Maddy things'], ['blue', 'c-phil', 'Ask Phil']];
     const OLD_PICKS = { slate: 'green', teal: 'brown', orange: 'pink', red: 'pink', purple: 'pink' };
     const OLD_CLASSES = { 'c-slate': 'c-m', 'c-work': 'c-brown', 'c-orange': 'c-me', 'c-red': 'c-me', 'c-shop': 'c-me', 'c-wed': 'c-me' };
     const pickName = name => OLD_PICKS[name] || name || '';
