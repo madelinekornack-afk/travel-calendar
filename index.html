@@ -38,6 +38,9 @@
       --maxi: #3D4A5C;
       --period: #B5476B;
       --fertile: #8FB3A0;
+      --fertile-1: #7DAF90;   /* fertile-day dots: ring, then fill, then the peak */
+      --fertile-2: #4E9A6E;
+      --fertile-3: #1F6B45;
       --longform: #C8664A;
       --short: #D9A441;
       --shoot: #3F7F8C;
@@ -839,9 +842,13 @@
     .log-icon small { font-size: 11px; font-weight: 600; color: var(--ink-soft); margin-left: 1px; }
     .cycle-icon { pointer-events: auto; cursor: pointer; }
     .cycle-icon.projected { opacity: 0.45; }
-    .fertile-1 { opacity: 0.3; filter: saturate(0.5); }
-    .fertile-2 { opacity: 0.65; }
-    .fertile-3 { filter: saturate(1.6) drop-shadow(0 0 2px rgba(80, 160, 60, 0.55)); }
+    /* Fertile days: a dot beside the date that grows and darkens toward the
+       peak. Level 1 is a ring, level 2 a fill, level 3 a big dark dot with a halo. */
+    .fdot { display: inline-block; flex: none; border-radius: 50%; pointer-events: auto; }
+    .fdot.fl-1 { width: 9px; height: 9px; box-shadow: inset 0 0 0 2px var(--fertile-1); }
+    .fdot.fl-2 { width: 11px; height: 11px; background: var(--fertile-2); }
+    .fdot.fl-3 { width: 14px; height: 14px; background: var(--fertile-3); box-shadow: 0 0 0 3px rgba(31, 107, 69, 0.22); }
+    .legend-item .fdot { pointer-events: none; }
 
     /* Log steppers at the top of a day's box. */
     .day-log { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
@@ -940,7 +947,7 @@
       .day.today .day-number .num { width: 18px; height: 18px; margin-left: -2px; }
       .month-label { font-size: 11px; }
 
-      .legend { padding: 10px 12px 14px; gap: 12px; font-size: 11px; }
+      .legend { padding: 10px 12px 14px; gap: 6px 12px; font-size: 11px; flex-wrap: wrap; }
       .goals { grid-template-columns: repeat(2, 1fr); gap: 8px; padding: 8px 10px 10px; }
       .day-view { display: block; padding: 78px 12px 24px; }
       .day-side { width: auto; overflow: visible; padding-bottom: 12px; }
@@ -966,6 +973,9 @@
       .day-marks { gap: 1px; margin-left: 2px; }
       .log-icon { font-size: 11px; }
       .log-icon small { font-size: 8px; }
+      .fdot.fl-1 { width: 7px; height: 7px; box-shadow: inset 0 0 0 1.5px var(--fertile-1); }
+      .fdot.fl-2 { width: 8px; height: 8px; }
+      .fdot.fl-3 { width: 10px; height: 10px; box-shadow: 0 0 0 2px rgba(31, 107, 69, 0.22); }
       .modal-content { width: 95%; padding: 18px; }
       /* Near the top, clear of the keyboard; 16px keeps a phone from zooming in. */
       .color-pop { left: 8px !important; right: 8px; top: 56px !important; width: auto; max-height: calc(100dvh - 72px); }
@@ -1266,9 +1276,12 @@
     }
 
     function renderLegend() {
+      const fertileKey = activeCalendar === 'personal'
+        ? FERTILE_LABEL.slice(1).map((label, i) => `<div class="legend-item"><span class="fdot fl-${i + 1}"></span> ${label}</div>`).join('')
+        : '';
       document.getElementById('legend').innerHTML = [...COLORS[activeCalendar], ['unset', 'No color yet']]
         .map(([key, label]) => `<div class="legend-item"><div class="legend-swatch ${key}"></div> ${label}</div>`)
-        .join('');
+        .join('') + fertileKey;
     }
 
     // ===== Undo: Cmd+Z (her ask 2026-12-14: "undo a move or anything") =====
@@ -1570,7 +1583,7 @@
       const periods = trips.filter(t => t.created_by === 'period' && t.start_date.split('T')[0] === dateStr)
         .map(t => `<span class="log-icon cycle-icon${t.name.includes('?') ? ' projected' : ''}" title="${escapeHtml(t.name)} (click to change)" onclick="event.stopPropagation(); editTrip('${t.id}')">🩸</span>`);
       const level = fertileDays().get(dateStr);
-      if (level) periods.push(`<span class="log-icon fertile-${level}" title="${FERTILE_LABEL[level]} (estimate)">🌱</span>`);
+      if (level) periods.push(`<span class="fdot fl-${level}" title="${FERTILE_LABEL[level]} (estimate)"></span>`);
       return periods.join('');
     }
 
