@@ -274,8 +274,8 @@
 
     /* Added without a color yet: an outlined bar, filled in once someone picks who it's for. */
     .trip-badge.unset {
+      --on: var(--ink);
       background: var(--paper);
-      color: var(--ink);
       box-shadow: inset 0 0 0 1.5px var(--muted);
     }
 
@@ -638,10 +638,10 @@
     /* Each day is a column of the timeline: one on the Day tab, seven on the Week tab. */
     .day-col { position: absolute; top: 0; bottom: 0; }
     .day-col + .day-col { border-left: 1px solid var(--line); }
-    body.week-mode .day-allday { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; align-items: start; }
-    .wk-head { display: flex; flex-direction: column; gap: 3px; padding: 0 4px; min-width: 0; }
-    .wk-day { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
-    .wk-head .trip-badge { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    body.week-mode .day-allday { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px 0; align-items: start; }
+    .wk-day { grid-row: 1; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+    .day-allday .wk-day, .day-allday .wk-bar { margin: 0 4px; min-width: 0; }
+    .wk-bar { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     @media (hover: hover) {
       body.week-mode .dblock { padding-right: 8px; }
       body.week-mode .dblock .acts { display: none; }
@@ -2109,6 +2109,15 @@
       return b.end_date.split('T')[0].localeCompare(a.end_date.split('T')[0]);
     }
 
+    // The first row with room for a bar from column `start` to `end`; the bar
+    // takes it. Shared by the Calendar and Week tabs.
+    function takeRow(rows, start, end) {
+      let row = rows.findIndex(bars => !bars.some(b => start <= b.end && end >= b.start));
+      if (row < 0) row = rows.push([]) - 1;
+      rows[row].push({ start, end });
+      return row;
+    }
+
     function shiftDate(dateStr, days) {
       const d = new Date(dateStr.split('T')[0] + 'T12:00');
       d.setDate(d.getDate() + days);
@@ -2204,15 +2213,7 @@
           }
           const daysShown = endOffset - startOffset + 1;
 
-          let row = 0;
-          while (true) {
-            if (!barRows[row]) { barRows[row] = []; break; }
-            const conflict = barRows[row].some(b => startOffset <= b.end && endOffset >= b.start);
-            if (!conflict) break;
-            row++;
-          }
-          barRows[row] = barRows[row] || [];
-          barRows[row].push({ start: startOffset, end: endOffset });
+          const row = takeRow(barRows, startOffset, endOffset);
 
           const rowH = isMobile ? mobileRowH : desktopRowH;
           const topPx = (isMobile ? 22 : 32) + row * rowH;
@@ -2978,13 +2979,23 @@
         return { allDay, timed };
       };
       const entries = new Map(days.map(d => [d, entriesOn(d)]));
-      const badges = list => list.map(t => `<span class="trip-badge ${t.created_by || 'unset'}">${escapeHtml(t.name)}</span>`).join('');
+      const badge = (t, cls = '', style = '') => `<span class="trip-badge ${cls} ${t.created_by || 'unset'}" style="${style}">${escapeHtml(t.name)}</span>`;
+      // On Week, an entry that runs over several days is one bar across them,
+      // as on the Calendar tab (her ask 2026-12-21).
+      const weekBars = () => {
+        const rows = [];
+        return [...new Set(days.flatMap(d => entries.get(d).allDay))].sort(barOrder).map(t => {
+          const start = days.findIndex(d => d >= t.start_date.slice(0, 10));
+          const end = days.findLastIndex(d => d <= t.end_date.slice(0, 10));
+          return badge(t, 'wk-bar', `grid-row:${takeRow(rows, start, end) + 2};grid-column:${start + 1} / ${end + 2}`);
+        }).join('');
+      };
       document.getElementById('dayAllDay').innerHTML = weekMode
-        ? days.map(d => {
+        ? days.map((d, i) => {
             const dt = new Date(d + 'T12:00:00');
-            return `<div class="wk-head"><span class="wk-day">${dt.toLocaleDateString('en-US', { weekday: 'short' })} ${dt.getDate()}</span>${badges(entries.get(d).allDay)}</div>`;
-          }).join('')
-        : badges(entries.get(dayDate).allDay);
+            return `<span class="wk-day" style="grid-column:${i + 1}">${dt.toLocaleDateString('en-US', { weekday: 'short' })} ${dt.getDate()}</span>`;
+          }).join('') + weekBars()
+        : entries.get(dayDate).allDay.map(t => badge(t)).join('');
 
       const tl = document.getElementById('dayTimeline');
       let html = '';
