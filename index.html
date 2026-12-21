@@ -27,16 +27,18 @@
       --ink-soft: #6F665B;
       --muted: #A39886;
       --accent: #C8664A;
-      /* Colors mean the kind of entry, on both tabs. */
-      --trip: #C8664A;
-      --flight: #3F7F8C;
-      --hotel: #7A5C99;
+      /* Colors mean the kind of entry, on both tabs. These are the defaults:
+         the page sets each one (and its text color, --<key>-on) from the
+         trip_types table, where she renames a kind or changes its color. */
+      --trip: #A9C0D6;
+      --flight: #A9C0D6;
+      --hotel: #A9C0D6;
       --appt: #D9A441;
-      --plans: #6B8E4E;
+      --plans: #AFC2A0;
       --me-bg: #EBE3F1;   /* Maddy things on the Day, Week and Board tabs */
       --me-line: #CFC0DB;
-      --maxi: #3D4A5C;
-      --period: #B5476B;
+      --maxi: #4A4F57;
+      --period: #B76E7E;
       --fertile: #8FB3A0;
       --fertile-1: #7DAF90;   /* fertile-day dots: ring, then fill, then the peak */
       --fertile-2: #4E9A6E;
@@ -236,7 +238,7 @@
       align-items: center;
       cursor: pointer;
       z-index: 10;
-      color: #fff;
+      color: var(--on, #fff);
       transition: filter 0.15s;
       user-select: none;
       -webkit-user-select: none;
@@ -254,20 +256,21 @@
       cursor: grabbing;
     }
 
-    /* One color per key, shared by bars, legend swatches and chip dots. */
-    :is(.trip-badge, .legend-swatch, .chip .dot).trip { background: var(--trip); }
-    :is(.trip-badge, .legend-swatch, .chip .dot).flight { background: var(--flight); }
-    :is(.trip-badge, .legend-swatch, .chip .dot).hotel { background: var(--hotel); }
-    :is(.trip-badge, .legend-swatch, .chip .dot).appt { background: var(--appt); }
-    :is(.trip-badge, .legend-swatch, .chip .dot).plans { background: var(--plans); }
-    :is(.trip-badge, .legend-swatch, .chip .dot).maxi { background: var(--maxi); }
-    :is(.trip-badge, .legend-swatch, .chip .dot).period { background: var(--period); }
+    /* One color per key, shared by bars, legend swatches and chip dots. --on is
+       the text on it: white, or ink on a light color. */
+    :is(.trip-badge, .legend-swatch, .chip .dot).trip { background: var(--trip); --on: var(--trip-on, #fff); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).flight { background: var(--flight); --on: var(--flight-on, #fff); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).hotel { background: var(--hotel); --on: var(--hotel-on, #fff); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).appt { background: var(--appt); --on: var(--appt-on, #fff); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).plans { background: var(--plans); --on: var(--plans-on, #fff); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).maxi { background: var(--maxi); --on: var(--maxi-on, #fff); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).period { background: var(--period); --on: var(--period-on, #fff); }
     :is(.trip-badge, .legend-swatch, .chip .dot).fertile { background: var(--fertile); }
-    :is(.trip-badge, .legend-swatch, .chip .dot).longform { background: var(--longform); }
-    :is(.trip-badge, .legend-swatch, .chip .dot).short { background: var(--short); }
-    :is(.trip-badge, .legend-swatch, .chip .dot).shoot { background: var(--shoot); }
-    :is(.trip-badge, .legend-swatch, .chip .dot).event { background: var(--event); }
-    :is(.trip-badge, .legend-swatch, .chip .dot).ad { background: var(--ad); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).longform { background: var(--longform); --on: var(--longform-on, #fff); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).short { background: var(--short); --on: var(--short-on, #fff); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).shoot { background: var(--shoot); --on: var(--shoot-on, #fff); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).event { background: var(--event); --on: var(--event-on, #fff); }
+    :is(.trip-badge, .legend-swatch, .chip .dot).ad { background: var(--ad); --on: var(--ad-on, #fff); }
 
     /* Added without a color yet: an outlined bar, filled in once someone picks who it's for. */
     .trip-badge.unset {
@@ -462,6 +465,19 @@
     .chip:hover { border-color: var(--muted); color: var(--ink); }
     .chip.selected { border-color: var(--ink); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
     .chip .dot { width: 10px; height: 10px; border-radius: 50%; }
+    /* Edit colors: one row per kind, its color and its name (her ask 2026-12-20). */
+    .label-row { display: flex; justify-content: space-between; align-items: baseline; }
+    .link-btn { border: none; background: none; padding: 0; font-size: 12px; color: var(--ink-soft); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+    .link-btn:hover { color: var(--ink); }
+    .chips[hidden], .type-editor[hidden], .hint[hidden] { display: none; }
+    .type-editor { display: flex; flex-direction: column; gap: 6px; }
+    .te-row { display: flex; align-items: center; gap: 10px; }
+    .te-swatch { width: 26px; height: 26px; flex-shrink: 0; border-radius: 50%; border: none; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+    .te-swatch[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+    .form-group .te-label { flex: 1; padding: 6px 10px; }
+    .te-palette { display: grid; grid-template-columns: repeat(auto-fill, 24px); gap: 8px; padding: 4px 0 8px 36px; }
+    .te-palette button { width: 24px; height: 24px; border-radius: 50%; border: none; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+    .te-palette button.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
     .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
 
     /* ===== Day tab: Notion to-dos on the left, a timeline to drop them on ===== */
@@ -549,7 +565,7 @@
     .notion-key input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 13px; background: #fff; }
     .notion-key button { border: 1px solid var(--ink); background: var(--ink); color: var(--paper); border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
     .day-allday { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; padding-left: 52px; }
-    .day-allday .trip-badge { position: static; font-size: 12px; padding: 2px 8px; border-radius: 4px; color: #fff; }
+    .day-allday .trip-badge { position: static; font-size: 12px; padding: 2px 8px; border-radius: 4px; color: var(--on, #fff); }
     .day-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
     .day-scroll { flex: 1; overflow-y: auto; min-height: 0; padding-top: 8px; }
     .day-timeline { position: relative; margin-left: 52px; border-left: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
@@ -569,7 +585,7 @@
     .dblock .t { font-weight: 500; }
     .dblock .when { color: var(--ink-soft); font-size: 11px; }
     .dblock .where { color: var(--ink-soft); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .dblock.fixed .where { color: rgba(255,255,255,.9); }
+    .dblock.fixed .where { color: inherit; opacity: .9; }
     .dblock.done { opacity: .5; }
     /* A block tied to a card on the Board has a darker stripe down its left edge (her pick 2026-12-14). */
     .dblock.linked { border-left: 4px solid rgba(46,42,38,.28); padding-left: 5px; }
@@ -594,7 +610,7 @@
     .dblock.short .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .dblock.short .acts { top: 0; bottom: 0; }
     .dblock.short .acts button { height: auto; }
-    .dblock.fixed { color: #fff; border: none; padding-right: 30px; opacity: .92; z-index: 2; }
+    .dblock.fixed { color: var(--on, #fff); border: none; padding-right: 30px; opacity: .92; z-index: 2; }
     .dblock.fixed.done { opacity: .5; }   /* a calendar entry she checked off (her ask 2026-12-18) */
     .dblock.dragging, .dcard.dragging { opacity: .85; box-shadow: 0 6px 16px rgba(0,0,0,.18); z-index: 50; pointer-events: none; }
     /* Blocks picked to move together, and the box drawn to pick them (her ask 2026-12-17). */
@@ -803,7 +819,7 @@
       min-width: 0;
     }
     .goal-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--ink-soft); }
-    .goal-top .pace { font-size: 11px; font-weight: 600; color: var(--flight); }
+    .goal-top .pace { font-size: 11px; font-weight: 600; color: #3F7F8C; }   /* the old Flight teal; kinds' colors can change now */
     .goal.behind .pace, .goal.behind .goal-bal { color: var(--accent); }
     .goal-bal { font-family: var(--serif); font-size: 24px; font-weight: 500; line-height: 1.15; }
     .goal-sub { font-size: 12px; color: var(--muted); }
@@ -1085,9 +1101,10 @@
         </div>
 
         <div class="form-group">
-          <label>Color <span style="font-weight:400;color:var(--muted)">(optional)</span></label>
+          <div class="label-row"><label>Color <span style="font-weight:400;color:var(--muted)">(optional)</span></label><button type="button" class="link-btn" id="editTypesBtn">Edit colors</button></div>
           <input type="hidden" id="tripPerson">
           <div class="chips" id="colorChips"></div>
+          <div class="type-editor" id="typeEditor" hidden></div>
           <div class="hint" id="colorHint"></div>
         </div>
 
@@ -1269,18 +1286,132 @@
                    ['event', 'Event'], ['ad', 'Advertisement']],
     };
 
+    // The name and color of each kind live in trip_types (her ask 2026-12-20:
+    // "edit the label and choose the color"). The keys above never change; a
+    // kind with no row keeps the name above and the color here.
+    const TYPE_DEFAULTS = { trip: '#A9C0D6', flight: '#A9C0D6', hotel: '#A9C0D6', appt: '#D9A441', plans: '#AFC2A0',
+      maxi: '#4A4F57', period: '#B76E7E', longform: '#C8664A', short: '#D9A441', shoot: '#3F7F8C', event: '#7A5C99', ad: '#6B8E4E' };
+    // The colors she can pick: soft ones carry ink text, deeper ones white.
+    const PALETTE = [
+      ['#A9C0D6', 'Powder blue', 'ink'], ['#AFC2A0', 'Sage', 'ink'], ['#EED593', 'Butter', 'ink'], ['#F0BFA4', 'Peach', 'ink'],
+      ['#E8B4BC', 'Blush', 'ink'], ['#C7B9DC', 'Lavender', 'ink'], ['#A9D1C6', 'Seafoam', 'ink'], ['#D9CBB8', 'Oat', 'ink'],
+      ['#5F7E9C', 'Slate blue', 'white'], ['#6F8A62', 'Moss', 'white'], ['#D9A441', 'Honey', 'white'], ['#C47A5E', 'Clay', 'white'],
+      ['#B76E7E', 'Rose', 'white'], ['#866A9E', 'Plum', 'white'], ['#4F8A8B', 'Teal', 'white'], ['#4A4F57', 'Charcoal', 'white'],
+    ];
+    const TYPES_CACHE = 'tripTypes';
+    let typeRows = {};   // key -> { calendar, key, label, color }
+    try { typeRows = JSON.parse(localStorage.getItem(TYPES_CACHE) || '{}') || {}; } catch {}
+    const calendarOf = key => COLORS.personal.some(([k]) => k === key) ? 'personal' : 'maxinomics';
+    const defaultLabel = key => [...COLORS.personal, ...COLORS.maxinomics].find(([k]) => k === key)[1];
+    const typeLabel = key => typeRows[key]?.label || defaultLabel(key);
+    const typeColor = key => typeRows[key]?.color || TYPE_DEFAULTS[key];
+    // White or ink text on a color: the palette says; for any other color,
+    // white unless it is too light to read on.
+    function textOn(hex) {
+      const p = PALETTE.find(([c]) => c.toLowerCase() === hex.toLowerCase());
+      if (p) return p[2] === 'white' ? '#fff' : 'var(--ink)';
+      const lin = i => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+      const lum = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
+      return 1.05 / (lum + 0.05) >= 2.2 ? '#fff' : 'var(--ink)';
+    }
+    function applyTypes() {
+      const root = document.documentElement.style;
+      Object.keys(TYPE_DEFAULTS).forEach(key => {
+        root.setProperty(`--${key}`, typeColor(key));
+        root.setProperty(`--${key}-on`, textOn(typeColor(key)));
+      });
+    }
+    applyTypes();
+    async function fetchTypes() {
+      const db = getWriteClient({ prompt: false });
+      if (!db) return;
+      const { data, error } = await db.from('trip_types').select('calendar,key,label,color');
+      if (error || !data || !data.length) return;
+      typeRows = Object.fromEntries(data.map(r => [r.key, r]));
+      try { localStorage.setItem(TYPES_CACHE, JSON.stringify(typeRows)); } catch {}
+      applyTypes();
+      renderLegend();
+    }
+    // Saves a kind's new name or color at once. Cmd+Z puts the old one back.
+    async function saveType(key, change) {
+      const was = { label: typeLabel(key), color: typeColor(key) };
+      const row = { calendar: calendarOf(key), key, ...was, ...change, updated_at: new Date().toISOString() };
+      if (row.label === was.label && row.color === was.color) return;
+      remember(`${was.label} ${change.color ? 'color' : 'name'}`, () => quietly(() => saveType(key, was)));
+      typeRows[key] = row;
+      try { localStorage.setItem(TYPES_CACHE, JSON.stringify(typeRows)); } catch {}
+      applyTypes();
+      renderLegend();
+      if (editingTypes) renderTypeEditor();
+      const db = getWriteClient();
+      if (!db) return;
+      const { error } = await db.from('trip_types').upsert(row);
+      if (error) showToast(`Could not save ${row.label}: ${error.message}`);
+    }
+
     function renderColorChips(calendar) {
       document.getElementById('colorChips').innerHTML = [['', 'None'], ...COLORS[calendar]]
-        .map(([key, label]) => `<button type="button" class="chip" data-person="${key}"><span class="dot ${key || 'unset'}"></span>${label}</button>`)
+        .map(([key, label]) => `<button type="button" class="chip" data-person="${key}"><span class="dot ${key || 'unset'}"></span>${escapeHtml(key ? typeLabel(key) : label)}</button>`)
         .join('');
     }
+
+    // "Edit colors" in the entry box: a row per kind on that entry's calendar.
+    // Click the dot for the colors, type over the name.
+    let editingTypes = false, paletteFor = null;
+    function renderTypeEditor() {
+      const cal = document.getElementById('tripCalendar').value;
+      document.getElementById('typeEditor').innerHTML = COLORS[cal].map(([key]) => {
+        const color = typeColor(key), label = escapeHtml(typeLabel(key));
+        const palette = paletteFor !== key ? '' : `<div class="te-palette">${PALETTE.map(([c, name]) =>
+          `<button type="button" data-color="${c}" class="${c.toLowerCase() === color.toLowerCase() ? 'on' : ''}" style="background:${c}" title="${name}" aria-label="${name}"></button>`).join('')}</div>`;
+        return `<div class="te-row" data-key="${key}"><button type="button" class="te-swatch" style="background:${color}" aria-expanded="${paletteFor === key}" aria-label="Change the color of ${label}" title="Change the color"></button>`
+          + `<input type="text" class="te-label" value="${label}" maxlength="40" autocomplete="off" aria-label="Name of ${label}"></div>${palette}`;
+      }).join('');
+    }
+    function showTypeEditor(on) {
+      editingTypes = on;
+      paletteFor = null;
+      document.getElementById('typeEditor').hidden = !on;
+      document.getElementById('colorChips').hidden = on;
+      document.getElementById('colorHint').hidden = on;
+      document.getElementById('editTypesBtn').textContent = on ? 'Done' : 'Edit colors';
+      if (on) renderTypeEditor();
+      else {
+        renderColorChips(document.getElementById('tripCalendar').value);
+        setPerson(document.getElementById('tripPerson').value);
+      }
+    }
+    document.getElementById('editTypesBtn').addEventListener('click', () => showTypeEditor(!editingTypes));
+    document.getElementById('typeEditor').addEventListener('click', (e) => {
+      const swatch = e.target.closest('.te-swatch'), pick = e.target.closest('.te-palette button');
+      if (swatch) {
+        const key = swatch.closest('.te-row').dataset.key;
+        paletteFor = paletteFor === key ? null : key;
+        renderTypeEditor();
+      } else if (pick && paletteFor) {
+        const key = paletteFor;
+        paletteFor = null;
+        saveType(key, { color: pick.dataset.color });
+        renderTypeEditor();
+      }
+    });
+    // A name saves when she leaves the box or presses Return (which must not save the entry).
+    document.getElementById('typeEditor').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('.te-label')) { e.preventDefault(); e.target.blur(); }
+    });
+    document.getElementById('typeEditor').addEventListener('change', (e) => {
+      if (!e.target.matches('.te-label')) return;
+      const key = e.target.closest('.te-row').dataset.key, label = e.target.value.trim();
+      if (label) saveType(key, { label });
+      else e.target.value = typeLabel(key);
+    });
 
     function renderLegend() {
       const fertileKey = activeCalendar === 'personal'
         ? FERTILE_LABEL.slice(1).map((label, i) => `<div class="legend-item"><span class="fdot fl-${i + 1}"></span> ${label}</div>`).join('')
         : '';
       document.getElementById('legend').innerHTML = [...COLORS[activeCalendar], ['unset', 'No color yet']]
-        .map(([key, label]) => `<div class="legend-item"><div class="legend-swatch ${key}"></div> ${label}</div>`)
+        .map(([key, label]) => `<div class="legend-item"><div class="legend-swatch ${key}"></div> ${key === 'unset' ? label : escapeHtml(typeLabel(key))}</div>`)
         .join('') + fertileKey;
     }
 
@@ -2003,6 +2134,7 @@
       document.getElementById('tripCalendar').value = trip.calendar;
       renderColorChips(trip.calendar);
       setPerson(trip.created_by || '');
+      showTypeEditor(false);
       document.getElementById('colorHint').textContent = 'Click a color to save it right away.';
       showDayLog(null);
       document.getElementById('deleteBtn').style.display = 'block';
@@ -2021,6 +2153,7 @@
       document.getElementById('tripCalendar').value = activeCalendar;
       renderColorChips(activeCalendar);
       setPerson('');
+      showTypeEditor(false);
       document.getElementById('colorHint').textContent = 'Skip it and color it later.';
       showDayLog(startStr === endStr ? startStr : null);
       document.getElementById('modalTitle').textContent = document.getElementById('dayLog').dataset.day ? 'Add to calendar' : 'Add';
@@ -2053,6 +2186,7 @@
     document.getElementById('tripCalendar').addEventListener('change', (e) => {
       renderColorChips(e.target.value);
       setPerson('');
+      if (editingTypes) renderTypeEditor();
     });
 
     // Moving the start past the end drags the end along with it.
@@ -5387,7 +5521,7 @@
     markActiveTab();
     renderLegend();
     async function openCalendar() {
-      await Promise.all([fetchTrips(), fetchGoalLogs()]);
+      await Promise.all([fetchTrips(), fetchGoalLogs(), fetchTypes()]);
       renderGoals();
       renderCalendar();
       if (dayMode) openDayView();
@@ -5450,7 +5584,7 @@
     }
 
     setInterval(async () => {
-      await Promise.all([fetchTrips(), fetchGoalLogs()]);
+      await Promise.all([fetchTrips(), fetchGoalLogs(), fetchTypes()]);
       renderGoals();
       renderCalendar();
       syncBlocks();
