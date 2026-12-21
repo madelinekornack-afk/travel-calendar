@@ -2140,7 +2140,9 @@
         weeksBefore = mobileWeeksBefore;
         startDate.setDate(startDate.getDate() - weeksBefore * 7);
       } else {
-        weeksToShow = 5;
+        // Three weeks fill the viewport, so each row is tall enough for a
+        // busy week (five or six stacked bars) instead of five short rows.
+        weeksToShow = 3;
         weeksBefore = 0;
       }
 
