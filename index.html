@@ -2950,7 +2950,7 @@
         : notionState === 'no_token' || notionState === 'expired' ? notionKeyNote()
         : notionState === 'error' ? (boardAt ? `Notion is not answering. Showing cards from ${fmtClock(boardAt)}.` : 'Could not read Notion. Try ↻ Refresh.')
         : cards.length ? (isMobile ? 'Drag a card onto a time, or tap it and then tap a time. For something on the calendar only, drag down on an empty spot.'
-          : 'Drag a card onto a time, or a block back here. Hold Option or Command to keep the card here too. For something on the calendar only, double-click an empty spot.')
+          : 'Drag a card onto a time, or a block back here. Hold Shift, Control, Option or Command while you drag to copy it instead. For something on the calendar only, double-click an empty spot.')
         : dayCards.length ? 'Everything is on the timeline.'
         : weekMode ? 'Nothing in Now, Today or Next dated in these days.' : 'Nothing dated this day.';
     }
@@ -3264,7 +3264,7 @@
 
     // A copy of a block, same name, color and length, on the calendar only
     // (her pick 2026-12-13): a card's copy is not linked to the Notion card.
-    // Option- or Command-drag a block, or Duplicate in the box a click opens.
+    // Drag a block with Shift, Control, Option or Command, or Duplicate in the box a click opens.
     async function duplicateBlock(b, day, start) {
       const card = b.notion_id && boardCards.find(c => c.id === b.notion_id);
       const len = b.end_min - b.start_min;
@@ -3324,6 +3324,29 @@
       });
       remember(b.title, async () => { if (await gone) await bringBlock(b); });
       await gone;
+    }
+
+    // Copy a block onto the To do list (her ask 2026-12-21: "I know I'll
+    // still need to work on it"): the block stays on the calendar and its
+    // card waits in the list too, to put on another day. A card's block
+    // becomes a `part` block, so the card shows in the list again; a card in
+    // a column the list does not show goes to Today. A block she added stays
+    // calendar-only and a new card is made from it, as blockToList does.
+    function copyToList(b) {
+      renderDay();
+      const today = toLocalDateStr(new Date());
+      if (b.notion_id) {
+        const c = boardCards.find(x => x.id === b.notion_id);
+        if (!c) return;
+        const listed = !holds(b) && listColumns().includes(c.status);
+        if (!b.part) updateBlock(b, { part: true });
+        if (!listColumns().includes(c.status)) moveCard(c.id, 'Today');
+        if (listed) showMessage('That card is already in the To do list.', 'success');
+        return;
+      }
+      if (!notionReady()) return;
+      const day = b.day > today ? b.day : today;
+      cardFromBlock(b, day > today ? 'Next' : 'Today', day);
     }
 
     // ===== Board tab =====
@@ -4874,15 +4897,20 @@
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && picked.size && !colorFor && !dd) { picked.clear(); markPicked(); }
     });
+    // Any of these keys held while dragging copies instead of moving (her ask
+    // 2026-12-21): a card stays in the To do list, a block stays on the
+    // timeline, and a block dropped on the To do list goes there too.
+    const copyKey = e => e.shiftKey || e.ctrlKey || e.altKey || e.metaKey;
+    // On a Mac, Control-click opens the right-click menu, which would stop
+    // the drag. A real right-click never starts one, so it still opens.
+    document.getElementById('dayView').addEventListener('contextmenu', (e) => { if (dd) e.preventDefault(); });
     document.getElementById('dayView').addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('button, input, form, a, [contenteditable="true"]')) return;
       const card = e.target.closest('.dcard, .bcard[data-card]');
       const blockEl = e.target.closest('.dblock[data-block]');
-      if (blockEl && !card) {
-        const id = blockEl.dataset.block;
-        if (e.shiftKey) { if (!picked.delete(id)) picked.add(id); markPicked(); return; }
-        if (picked.size && !picked.has(id)) { picked.clear(); markPicked(); }   // a press on another block starts over
-      }
+      // A press on another block starts over; a Shift-click picks it (on
+      // pointerup), since Shift-drag copies.
+      if (blockEl && !card && !e.shiftKey && picked.size && !picked.has(blockEl.dataset.block)) { picked.clear(); markPicked(); }
       const grip = !card && e.target.closest('.grip');
       const kind = card ? 'card' : grip ? (grip.classList.contains('top') ? 'resizeTop' : 'resize') : 'move';
       // A timed calendar entry moves like a block, to another time or day (her
@@ -4908,14 +4936,15 @@
       if (tripEl && !tm) return;
       const b = trip ? { day: trip.start_date.slice(0, 10), start_min: tm.start, end_min: tm.end }
         : blockEl && dayBlocks.find(x => x.id === blockEl.dataset.block);
-      // With Option or Command held: a block drags a copy and stays; a
-      // To do card goes on the timeline and stays in the list too.
-      const copy = !trip && ['move', 'card'].includes(kind) && (e.altKey || e.metaKey);
+      // With Shift, Control, Option or Command held: a block drags a copy and
+      // stays; a To do card goes on the timeline and stays in the list too.
+      const onBoard = !!(card && card.classList.contains('bcard'));
+      const copy = !trip && !onBoard && ['move', 'card'].includes(kind) && copyKey(e);
       const days = viewDays(), group = kind === 'move' && b && !trip && !copy && picked.has(b.id)
         && dayBlocks.filter(x => picked.has(x.id) && days.includes(x.day));
-      dd = { kind, el, cardId: card && card.dataset.card, block: b, trip, copy,
+      dd = { kind, el, cardId: card && card.dataset.card, block: b, trip, copy, onBoard,
              group: group && group.length > 1 ? group : null,
-             onBoard: !!(card && card.classList.contains('bcard')),
+             pick: blockEl && !card && e.shiftKey ? blockEl.dataset.block : null,
              x: e.clientX, y: e.clientY, live: false, touch: e.pointerType !== 'mouse',
              grabMin: b ? minuteAt(e.clientY) - b.start_min : 0 };
       if (dd.touch) dd.timer = setTimeout(() => dayDragStart(), 300);
@@ -5049,8 +5078,8 @@
         if (!dd || !dd.live) return;
       }
       if (dd.kind !== 'card' || overTimeline(e.clientX, e.clientY)) timelineEdgeScroll(e.clientY);
-      if (dd.kind === 'card' || dd.kind === 'move')
-        document.body.classList.toggle('copying', dd.copy || (dd.kind === 'card' && !dd.onBoard && (e.altKey || e.metaKey)));
+      if ((dd.kind === 'card' && !dd.onBoard) || (dd.kind === 'move' && !dd.trip && !dd.group))
+        document.body.classList.toggle('copying', dd.copy || copyKey(e));
       if (dd.kind === 'lasso') lassoTo(e.clientX, e.clientY);
       else if (dd.group) {
         // Picked blocks slide together, each showing its new time.
@@ -5095,7 +5124,7 @@
         } else dd.el.style.transform = '';
         const onTimeline = dd.trip || overTimeline(e.clientX, e.clientY);
         dd.el.style.opacity = onTimeline ? '' : '.35';
-        daySideEl.classList.toggle('drop-into', !dd.copy && !onTimeline && overDaySide(e.clientX, e.clientY));
+        daySideEl.classList.toggle('drop-into', !onTimeline && overDaySide(e.clientX, e.clientY));
       } else {
         const [s2, e2] = resizeRange(dd, e.clientY);
         dd.el.style.top = (s2 - DAY_START) * pxPerMin + 'px';
@@ -5157,6 +5186,7 @@
       const onBoard = d.kind === 'card' && d.el.classList.contains('bcard');
       if (!d.live) {
         dayDragEnd();
+        if (d.pick) { if (!picked.delete(d.pick)) picked.add(d.pick); markPicked(); return; }
         // A tap on a board card opens it; a click on a card in the Day or
         // Week list opens its name, tags and colors (a tap on a phone picks
         // it); a click on a block opens its name and colors.
@@ -5175,10 +5205,10 @@
       const col = onBoard && !over ? columnAt(e.clientX, e.clientY) : null;
       const slot = onBoard && col ? showDropSlot(col, e.clientY) : null;
       const listSlot = d.kind === 'card' && !onBoard && !boardMode && !over && overSideList(e.clientX, e.clientY) ? sideSlot(d, e.clientY, false) : null;
-      const toList = d.kind === 'move' && !d.copy && !d.trip && !over && overDaySide(e.clientX, e.clientY);
+      const toList = d.kind === 'move' && !d.trip && !over && overDaySide(e.clientX, e.clientY);
       dayDragEnd();
       if (d.kind === 'card') {
-        const part = !onBoard && (d.copy || e.altKey || e.metaKey);
+        const part = !onBoard && (d.copy || copyKey(e));
         if (over) placeCard(d.cardId, m, timelineDayAt(e.clientX), part);
         else if (part) renderDaySide();   // let go off the timeline: nothing to copy to
         else if (listSlot) { if (listSlot.unchanged) renderDaySide(); else placeAt(d.cardId, listSlot); }
@@ -5192,7 +5222,12 @@
         const start = movedStart(d, e.clientY), day = timelineDayAt(e.clientX);
         // Let go off the timeline, a calendar entry goes back where it was.
         if (d.trip) { if (over) setTripTime(d.trip, start, start + len, day); else renderDay(); return; }
-        if (d.copy) { if (over) duplicateBlock(d.block, day, start); else renderDay(); return; }
+        if (d.copy || copyKey(e)) {
+          if (over) duplicateBlock(d.block, day, start);
+          else if (toList) copyToList(d.block);
+          else renderDay();
+          return;
+        }
         if (toList) { blockToList(d.block); return; }
         if (!over) { removeBlock(d.block); return; }
         const change = day !== d.block.day ? { day, start_min: start, end_min: start + len }
