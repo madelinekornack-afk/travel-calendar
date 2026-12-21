@@ -215,7 +215,7 @@
       display: grid;
       grid-template-columns: repeat(7, 1fr);
       flex: 1;
-      min-height: 0;
+      min-height: var(--need, 0);
       position: relative;
       border-top: 1px solid var(--line);
     }
@@ -932,7 +932,7 @@
       .week-grid {
         flex: none !important;
         min-height: auto !important;
-        grid-auto-rows: 80px;
+        grid-auto-rows: max(80px, var(--need, 0px));
       }
 
       .multi-day-event {
@@ -942,7 +942,7 @@
         border-radius: 3px;
       }
 
-      .day { height: 80px; min-height: 80px; padding: 3px 4px; overflow: hidden; }
+      .day { height: max(80px, var(--need, 0px)); min-height: 80px; padding: 3px 4px; overflow: hidden; }
       .day-number { font-size: 12px; height: 18px; line-height: 18px; }
       .day.today .day-number .num { width: 18px; height: 18px; margin-left: -2px; }
       .month-label { font-size: 11px; }
@@ -1914,8 +1914,6 @@
         }
         weekMultiDay.sort(barOrder);
 
-        html += `<div class="week-grid">`;
-
         const weekDays = [];
         for (let d = 0; d < 7; d++) {
           const wd = new Date(weekStart);
@@ -1927,6 +1925,7 @@
         const barRows = [];
         const mobileRowH = 22;
         const desktopRowH = 28;
+        let barsHtml = '';
         weekMultiDay.forEach(trip => {
           const start = trip.start_date.split('T')[0];
           const end = trip.end_date.split('T')[0];
@@ -1954,12 +1953,16 @@
           const left = cellWidth * startOffset;
           const width = cellWidth * daysShown;
 
-          html += `
+          barsHtml += `
             <div class="multi-day-event trip-badge ${trip.created_by || 'unset'}" data-id="${trip.id}" ${trip.notes ? `title="${escapeHtml(trip.notes)}"` : ''} style="left: calc(${left}% + 4px); width: calc(${width}% - 8px); top: ${topPx}px;" onclick="event.stopPropagation(); editTrip('${trip.id}')">
               ${escapeHtml(trip.name)}${trip.notes ? ' <span class="has-notes" aria-label="has details">·</span>' : ''}
             </div>
           `;
         });
+
+        // --need is the height that shows every bar: a crowded week grows to it, the others keep their share.
+        const need = isMobile ? 22 + barRows.length * mobileRowH : 32 + barRows.length * desktopRowH;
+        html += `<div class="week-grid" style="--need: ${need}px">` + barsHtml;
 
         for (let dayOffset = 0; dayOffset < 7; dayOffset++) {
           const dayDate = new Date(weekStart);
