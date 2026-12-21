@@ -478,6 +478,16 @@
     .te-palette { display: grid; grid-template-columns: repeat(auto-fill, 24px); gap: 8px; padding: 4px 0 8px 36px; }
     .te-palette button { width: 24px; height: 24px; border-radius: 50%; border: none; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
     .te-palette button.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
+    /* Delete a category (× asks first) and add one (her ask 2026-12-20). */
+    .te-del { width: 26px; height: 26px; flex-shrink: 0; border: none; border-radius: 6px; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+    .te-del:hover { color: #8A2E20; background: #F7E7E2; }
+    .te-del-space { width: 26px; flex-shrink: 0; }
+    .te-confirm { padding: 6px 6px 6px 12px; border-radius: 8px; background: #F7E7E2; color: #8A2E20; font-size: 13px; line-height: 1.35; }
+    .te-confirm span { flex: 1; }
+    .te-confirm button { flex-shrink: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; background: #fff; color: var(--ink); }
+    .te-confirm .te-yes { background: #8A2E20; border-color: #8A2E20; color: #fff; }
+    .te-add { align-self: flex-start; margin-top: 4px; font-size: 13px; }
+    .type-editor .hint { margin-top: 2px; }
     .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
 
     /* ===== Day tab: Notion to-dos on the left, a timeline to drop them on ===== */
@@ -1286,11 +1296,17 @@
                    ['event', 'Event'], ['ad', 'Advertisement']],
     };
 
-    // The name and color of each kind live in trip_types (her ask 2026-12-20:
-    // "edit the label and choose the color"). The keys above never change; a
-    // kind with no row keeps the name above and the color here.
+    // The categories of each calendar, with their names and colors, live in
+    // trip_types (her asks 2026-12-20: "edit the label and choose the color",
+    // then "add and delete categories"). COLORS above is only the first list,
+    // for before the table loads. A key never changes; a new category gets a
+    // made-up one ("c-" and a few letters), which is also its CSS class.
     const TYPE_DEFAULTS = { trip: '#A9C0D6', flight: '#A9C0D6', hotel: '#A9C0D6', appt: '#D9A441', plans: '#AFC2A0',
       maxi: '#4A4F57', period: '#B76E7E', longform: '#C8664A', short: '#D9A441', shoot: '#3F7F8C', event: '#7A5C99', ad: '#6B8E4E' };
+    // The calendar itself uses these, so they cannot be deleted (a new name or
+    // color is fine): travel days skip Walk and Clean, Google Calendar copies in
+    // flights and hotels, Walk skips appointment days, periods drive the cycle dots.
+    const LOCKED_TYPES = ['trip', 'flight', 'hotel', 'appt', 'period'];
     // The colors she can pick: soft ones carry ink text, deeper ones white.
     const PALETTE = [
       ['#A9C0D6', 'Powder blue', 'ink'], ['#AFC2A0', 'Sage', 'ink'], ['#EED593', 'Butter', 'ink'], ['#F0BFA4', 'Peach', 'ink'],
@@ -1299,12 +1315,20 @@
       ['#B76E7E', 'Rose', 'white'], ['#866A9E', 'Plum', 'white'], ['#4F8A8B', 'Teal', 'white'], ['#4A4F57', 'Charcoal', 'white'],
     ];
     const TYPES_CACHE = 'tripTypes';
-    let typeRows = {};   // key -> { calendar, key, label, color }
+    const KEY_RE = /^[a-z][a-z0-9-]{0,30}$/;
+    let typeRows = {};   // key -> { calendar, key, label, color, position }
     try { typeRows = JSON.parse(localStorage.getItem(TYPES_CACHE) || '{}') || {}; } catch {}
-    const calendarOf = key => COLORS.personal.some(([k]) => k === key) ? 'personal' : 'maxinomics';
-    const defaultLabel = key => [...COLORS.personal, ...COLORS.maxinomics].find(([k]) => k === key)[1];
-    const typeLabel = key => typeRows[key]?.label || defaultLabel(key);
-    const typeColor = key => typeRows[key]?.color || TYPE_DEFAULTS[key];
+    const builtIn = key => [...COLORS.personal, ...COLORS.maxinomics].find(([k]) => k === key);
+    const calendarOf = key => typeRows[key]?.calendar || (COLORS.personal.some(([k]) => k === key) ? 'personal' : 'maxinomics');
+    const typeLabel = key => typeRows[key]?.label || builtIn(key)?.[1] || key;
+    const typeColor = key => typeRows[key]?.color || TYPE_DEFAULTS[key] || '#A39886';
+    const cacheTypes = () => { try { localStorage.setItem(TYPES_CACHE, JSON.stringify(typeRows)); } catch {} };
+    // One calendar's categories, in order (COLORS until the table has loaded).
+    function kindsOf(calendar) {
+      const rows = Object.values(typeRows).filter(r => r.calendar === calendar && KEY_RE.test(r.key));
+      if (!rows.length) return COLORS[calendar].map(([k]) => k);
+      return rows.sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.key.localeCompare(b.key)).map(r => r.key);
+    }
     // White or ink text on a color: the palette says; for any other color,
     // white unless it is too light to read on.
     function textOn(hex) {
@@ -1314,63 +1338,145 @@
       const lum = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
       return 1.05 / (lum + 0.05) >= 2.2 ? '#fff' : 'var(--ink)';
     }
+    // Each category's color and text color as CSS variables, and a rule for
+    // each category the stylesheet does not list (the ones she added).
     function applyTypes() {
       const root = document.documentElement.style;
-      Object.keys(TYPE_DEFAULTS).forEach(key => {
+      const keys = [...new Set([...Object.keys(TYPE_DEFAULTS), ...Object.keys(typeRows).filter(k => KEY_RE.test(k))])];
+      keys.forEach(key => {
         root.setProperty(`--${key}`, typeColor(key));
         root.setProperty(`--${key}-on`, textOn(typeColor(key)));
       });
+      let style = document.getElementById('typeStyles');
+      if (!style) { style = document.createElement('style'); style.id = 'typeStyles'; document.head.appendChild(style); }
+      style.textContent = keys.filter(k => !(k in TYPE_DEFAULTS))
+        .map(k => `:is(.trip-badge, .legend-swatch, .chip .dot).${k} { background: var(--${k}); --on: var(--${k}-on, #fff); }`).join('\n');
     }
     applyTypes();
-    async function fetchTypes() {
-      const db = getWriteClient({ prompt: false });
-      if (!db) return;
-      const { data, error } = await db.from('trip_types').select('calendar,key,label,color');
-      if (error || !data || !data.length) return;
-      typeRows = Object.fromEntries(data.map(r => [r.key, r]));
-      try { localStorage.setItem(TYPES_CACHE, JSON.stringify(typeRows)); } catch {}
-      applyTypes();
-      renderLegend();
-    }
-    // Saves a kind's new name or color at once. Cmd+Z puts the old one back.
-    async function saveType(key, change) {
-      const was = { label: typeLabel(key), color: typeColor(key) };
-      const row = { calendar: calendarOf(key), key, ...was, ...change, updated_at: new Date().toISOString() };
-      if (row.label === was.label && row.color === was.color) return;
-      remember(`${was.label} ${change.color ? 'color' : 'name'}`, () => quietly(() => saveType(key, was)));
-      typeRows[key] = row;
-      try { localStorage.setItem(TYPES_CACHE, JSON.stringify(typeRows)); } catch {}
+    // After any change: the colors, the legend and, if it is open, the editor.
+    function typesChanged() {
+      cacheTypes();
       applyTypes();
       renderLegend();
       if (editingTypes) renderTypeEditor();
+    }
+    async function fetchTypes() {
+      const db = getWriteClient({ prompt: false });
+      if (!db) return;
+      const { data, error } = await db.from('trip_types').select('calendar,key,label,color,position');
+      if (error || !data || !data.length) return;
+      typeRows = Object.fromEntries(data.map(r => [r.key, r]));
+      cacheTypes();
+      applyTypes();
+      renderLegend();
+    }
+    const typeRow = (key, change = {}) => ({ calendar: calendarOf(key), key, label: typeLabel(key), color: typeColor(key),
+      position: typeRows[key]?.position ?? kindsOf(calendarOf(key)).indexOf(key), ...change, updated_at: new Date().toISOString() });
+    // Saves a category's new name or color at once. Cmd+Z puts the old one back.
+    async function saveType(key, change) {
+      const was = { label: typeLabel(key), color: typeColor(key) };
+      const row = typeRow(key, change);
+      if (row.label === was.label && row.color === was.color) return;
+      remember(`${was.label} ${change.color ? 'color' : 'name'}`, () => quietly(() => saveType(key, was)));
+      typeRows[key] = row;
+      typesChanged();
       const db = getWriteClient();
       if (!db) return;
       const { error } = await db.from('trip_types').upsert(row);
       if (error) showToast(`Could not save ${row.label}: ${error.message}`);
     }
+    // A new category at the end of the list, in the first color that calendar
+    // does not use yet, with its name ready to type over.
+    async function addType(calendar) {
+      const kinds = kindsOf(calendar);
+      if (!kinds.some(k => typeRows[k])) { showToast('Could not load the categories. Reload the page and try again.'); return; }
+      const used = kinds.map(k => typeColor(k).toLowerCase());
+      const color = (PALETTE.find(([c]) => !used.includes(c.toLowerCase())) || PALETTE[0])[0];
+      const key = 'c-' + Date.now().toString(36);
+      const position = Math.max(...kinds.map(k => typeRows[k]?.position ?? 0)) + 1;
+      const row = { calendar, key, label: 'New category', color, position, updated_at: new Date().toISOString() };
+      remember('New category', () => deleteType(key, false));
+      typeRows[key] = row;
+      typesChanged();
+      const input = document.querySelector(`.te-row[data-key="${key}"] .te-label`);
+      if (input) { input.focus(); input.select(); }
+      const db = getWriteClient();
+      if (!db) return;
+      const { error } = await db.from('trip_types').insert(row);
+      if (error) { delete typeRows[key]; typesChanged(); showToast(`Could not add it: ${error.message}`); }
+    }
+    // Deletes a category. Entries that had it keep their place and have no
+    // color ("No color yet"). Cmd+Z, or Undo on the note, brings both back.
+    async function deleteType(key, record = true) {
+      const t = turn, row = typeRow(key), db = getWriteClient();
+      if (!db || LOCKED_TYPES.includes(key)) return;
+      const { data: used, error } = await db.from('trips').select('id').eq('created_by', key);
+      if (error) { showToast(`Could not delete ${row.label}: ${error.message}`); return; }
+      const ids = used.map(x => x.id);
+      if (ids.length) {
+        const { error: e } = await db.from('trips').update({ created_by: null }).in('id', ids);
+        if (e) { showToast(`Could not delete ${row.label}: ${e.message}`); return; }
+      }
+      const { error: e2 } = await db.from('trip_types').delete().eq('calendar', row.calendar).eq('key', key);
+      if (e2) {
+        if (ids.length) await db.from('trips').update({ created_by: key }).in('id', ids);
+        showToast(`Could not delete ${row.label}: ${e2.message}`);
+        return;
+      }
+      const recolor = to => trips.forEach(x => { if (ids.includes(x.id)) x.created_by = to; });
+      delete typeRows[key];
+      confirmDel = null;
+      recolor(null);
+      if (document.getElementById('tripPerson').value === key) document.getElementById('tripPerson').value = '';
+      typesChanged();
+      renderCalendar();
+      if (!record) return;
+      remember(`${row.label} category`, async () => {
+        const { error: e3 } = await db.from('trip_types').upsert(row);
+        if (e3) throw e3;
+        if (ids.length) await db.from('trips').update({ created_by: key }).in('id', ids);
+        typeRows[key] = row;
+        recolor(key);
+        typesChanged();
+        renderCalendar();
+      }, t);
+      toastUndo(`Deleted ${row.label}` + (ids.length ? ` · ${ids.length} ${ids.length === 1 ? 'entry has' : 'entries have'} no color now` : ''), t);
+    }
 
     function renderColorChips(calendar) {
-      document.getElementById('colorChips').innerHTML = [['', 'None'], ...COLORS[calendar]]
-        .map(([key, label]) => `<button type="button" class="chip" data-person="${key}"><span class="dot ${key || 'unset'}"></span>${escapeHtml(key ? typeLabel(key) : label)}</button>`)
+      document.getElementById('colorChips').innerHTML = [['', 'None'], ...kindsOf(calendar).map(k => [k, typeLabel(k)])]
+        .map(([key, label]) => `<button type="button" class="chip" data-person="${key}"><span class="dot ${key || 'unset'}"></span>${escapeHtml(label)}</button>`)
         .join('');
     }
 
-    // "Edit colors" in the entry box: a row per kind on that entry's calendar.
-    // Click the dot for the colors, type over the name.
-    let editingTypes = false, paletteFor = null;
+    // "Edit colors" in the entry box: a row per category on that entry's
+    // calendar. Click the dot for the colors, type over the name, × deletes
+    // (after asking), "+ Add a category" adds one.
+    let editingTypes = false, paletteFor = null, confirmDel = null;   // confirmDel: { key, count } while asking
     function renderTypeEditor() {
-      const cal = document.getElementById('tripCalendar').value;
-      document.getElementById('typeEditor').innerHTML = COLORS[cal].map(([key]) => {
+      const cal = document.getElementById('tripCalendar').value, kinds = kindsOf(cal);
+      const rows = kinds.map(key => {
         const color = typeColor(key), label = escapeHtml(typeLabel(key));
+        if (confirmDel?.key === key) {
+          const n = confirmDel.count;
+          return `<div class="te-row te-confirm" data-key="${key}"><span>Delete <b>${label}</b>?${n ? ` ${n} ${n === 1 ? 'entry' : 'entries'} will have no color.` : ''}</span>`
+            + `<button type="button" class="te-yes">Delete</button><button type="button" class="te-no">Keep</button></div>`;
+        }
         const palette = paletteFor !== key ? '' : `<div class="te-palette">${PALETTE.map(([c, name]) =>
           `<button type="button" data-color="${c}" class="${c.toLowerCase() === color.toLowerCase() ? 'on' : ''}" style="background:${c}" title="${name}" aria-label="${name}"></button>`).join('')}</div>`;
+        const del = LOCKED_TYPES.includes(key) ? '<span class="te-del-space"></span>'
+          : `<button type="button" class="te-del" aria-label="Delete ${label}" title="Delete">×</button>`;
         return `<div class="te-row" data-key="${key}"><button type="button" class="te-swatch" style="background:${color}" aria-expanded="${paletteFor === key}" aria-label="Change the color of ${label}" title="Change the color"></button>`
-          + `<input type="text" class="te-label" value="${label}" maxlength="40" autocomplete="off" aria-label="Name of ${label}"></div>${palette}`;
+          + `<input type="text" class="te-label" value="${label}" maxlength="40" autocomplete="off" aria-label="Name of ${label}">${del}</div>${palette}`;
       }).join('');
+      const locked = kinds.filter(k => LOCKED_TYPES.includes(k)).map(k => escapeHtml(typeLabel(k)));
+      const lockedNote = !locked.length ? '' : `<div class="hint">${locked.length > 1 ? locked.slice(0, -1).join(', ') + ' and ' + locked.at(-1) : locked[0]} stay, because the calendar uses them. You can still rename them and change their colors.</div>`;
+      document.getElementById('typeEditor').innerHTML = rows + `<button type="button" class="link-btn te-add">+ Add a category</button>` + lockedNote;
     }
     function showTypeEditor(on) {
       editingTypes = on;
       paletteFor = null;
+      confirmDel = null;
       document.getElementById('typeEditor').hidden = !on;
       document.getElementById('colorChips').hidden = on;
       document.getElementById('colorHint').hidden = on;
@@ -1382,17 +1488,36 @@
       }
     }
     document.getElementById('editTypesBtn').addEventListener('click', () => showTypeEditor(!editingTypes));
-    document.getElementById('typeEditor').addEventListener('click', (e) => {
-      const swatch = e.target.closest('.te-swatch'), pick = e.target.closest('.te-palette button');
-      if (swatch) {
-        const key = swatch.closest('.te-row').dataset.key;
+    document.getElementById('typeEditor').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const key = btn.closest('.te-row')?.dataset.key;
+      if (btn.matches('.te-swatch')) {
         paletteFor = paletteFor === key ? null : key;
+        confirmDel = null;
         renderTypeEditor();
-      } else if (pick && paletteFor) {
-        const key = paletteFor;
+      } else if (btn.closest('.te-palette') && paletteFor) {
+        const k = paletteFor;
         paletteFor = null;
-        saveType(key, { color: pick.dataset.color });
+        saveType(k, { color: btn.dataset.color });
         renderTypeEditor();
+      } else if (btn.matches('.te-add')) {
+        paletteFor = confirmDel = null;
+        addType(document.getElementById('tripCalendar').value);
+      } else if (btn.matches('.te-del')) {
+        paletteFor = null;
+        confirmDel = { key };
+        renderTypeEditor();
+        const db = getWriteClient();
+        if (!db) return;
+        const { count } = await db.from('trips').select('id', { count: 'exact', head: true }).eq('created_by', key);
+        if (confirmDel?.key === key && count) { confirmDel.count = count; renderTypeEditor(); }
+      } else if (btn.matches('.te-no')) {
+        confirmDel = null;
+        renderTypeEditor();
+      } else if (btn.matches('.te-yes')) {
+        btn.disabled = true;
+        deleteType(key);
       }
     });
     // A name saves when she leaves the box or presses Return (which must not save the entry).
@@ -1410,8 +1535,8 @@
       const fertileKey = activeCalendar === 'personal'
         ? FERTILE_LABEL.slice(1).map((label, i) => `<div class="legend-item"><span class="fdot fl-${i + 1}"></span> ${label}</div>`).join('')
         : '';
-      document.getElementById('legend').innerHTML = [...COLORS[activeCalendar], ['unset', 'No color yet']]
-        .map(([key, label]) => `<div class="legend-item"><div class="legend-swatch ${key}"></div> ${key === 'unset' ? label : escapeHtml(typeLabel(key))}</div>`)
+      document.getElementById('legend').innerHTML = [...kindsOf(activeCalendar).map(k => [k, escapeHtml(typeLabel(k))]), ['unset', 'No color yet']]
+        .map(([key, label]) => `<div class="legend-item"><div class="legend-swatch ${key}"></div> ${label}</div>`)
         .join('') + fertileKey;
     }
 
