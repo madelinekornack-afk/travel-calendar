@@ -465,6 +465,7 @@
     .chip:hover { border-color: var(--muted); color: var(--ink); }
     .chip.selected { border-color: var(--ink); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
     .chip .dot { width: 10px; height: 10px; border-radius: 50%; }
+    .chip.chip-period { border-style: dashed; }   /* the cycle log, not a color category */
     /* Edit colors: one row per kind, its color and its name (her ask 2026-12-20). */
     .label-row { display: flex; justify-content: space-between; align-items: baseline; }
     .link-btn { border: none; background: none; padding: 0; font-size: 12px; color: var(--ink-soft); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
@@ -481,7 +482,6 @@
     /* Delete a category (× asks first) and add one (her ask 2026-12-20). */
     .te-del { width: 26px; height: 26px; flex-shrink: 0; border: none; border-radius: 6px; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
     .te-del:hover { color: #8A2E20; background: #F7E7E2; }
-    .te-del-space { width: 26px; flex-shrink: 0; }
     .te-confirm { padding: 6px 6px 6px 12px; border-radius: 8px; background: #F7E7E2; color: #8A2E20; font-size: 13px; line-height: 1.35; }
     .te-confirm span { flex: 1; }
     .te-confirm button { flex-shrink: 0; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer; background: #fff; color: var(--ink); }
@@ -1290,8 +1290,7 @@
     // trips.created_by. To add a color: add a line here and a CSS variable.
     const COLORS = {
       personal: [['trip', 'Trip'], ['flight', 'Flight'], ['hotel', 'Hotel'],
-                 ['appt', 'Appointment'], ['plans', 'Plans'], ['maxi', 'Maxinomics'],
-                 ['period', 'Period']],
+                 ['appt', 'Appointment'], ['plans', 'Plans'], ['maxi', 'Maxinomics']],
       maxinomics: [['longform', 'Long form'], ['short', 'Short'], ['shoot', 'Shoot'],
                    ['event', 'Event'], ['ad', 'Advertisement']],
     };
@@ -1303,10 +1302,21 @@
     // made-up one ("c-" and a few letters), which is also its CSS class.
     const TYPE_DEFAULTS = { trip: '#A9C0D6', flight: '#A9C0D6', hotel: '#A9C0D6', appt: '#D9A441', plans: '#AFC2A0',
       maxi: '#4A4F57', period: '#B76E7E', longform: '#C8664A', short: '#D9A441', shoot: '#3F7F8C', event: '#7A5C99', ad: '#6B8E4E' };
-    // The calendar itself uses these, so they cannot be deleted (a new name or
-    // color is fine): travel days skip Walk and Clean, Google Calendar copies in
-    // flights and hotels, Walk skips appointment days, periods drive the cycle dots.
-    const LOCKED_TYPES = ['trip', 'flight', 'hotel', 'appt', 'period'];
+    // Any category can be deleted (her ask 2026-12-21: "delete any of the
+    // colors"). A few keys have a job, so deleting one says what changes: travel
+    // days skip Walk and Clean, Walk skips appointment days, and the Google
+    // Calendar copy colors flights and hotels only while those categories exist.
+    const TYPE_NOTES = {
+      trip: 'Walk and Clean will show on trip days again.',
+      flight: 'Flights from Google Calendar will come in with no color, and Walk and Clean will show on flight days.',
+      hotel: 'Hotels from Google Calendar will come in with no color, and Walk and Clean will show on hotel days.',
+      appt: 'Walk will show on appointment days again.',
+    };
+    // Periods are her cycle log, not a color category: entries keyed 'period'
+    // draw as 🩸 on the date line and set the fertile dots. They get their own
+    // chip and never show in the category list, so renaming a category can
+    // never turn entries into periods (it did on 2026-12-21).
+    const PERIOD_KEY = 'period';
     // The colors she can pick: soft ones carry ink text, deeper ones white.
     const PALETTE = [
       ['#A9C0D6', 'Powder blue', 'ink'], ['#AFC2A0', 'Sage', 'ink'], ['#EED593', 'Butter', 'ink'], ['#F0BFA4', 'Peach', 'ink'],
@@ -1325,7 +1335,7 @@
     const cacheTypes = () => { try { localStorage.setItem(TYPES_CACHE, JSON.stringify(typeRows)); } catch {} };
     // One calendar's categories, in order (COLORS until the table has loaded).
     function kindsOf(calendar) {
-      const rows = Object.values(typeRows).filter(r => r.calendar === calendar && KEY_RE.test(r.key));
+      const rows = Object.values(typeRows).filter(r => r.calendar === calendar && KEY_RE.test(r.key) && r.key !== PERIOD_KEY);
       if (!rows.length) return COLORS[calendar].map(([k]) => k);
       return rows.sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.key.localeCompare(b.key)).map(r => r.key);
     }
@@ -1409,7 +1419,7 @@
     // color ("No color yet"). Cmd+Z, or Undo on the note, brings both back.
     async function deleteType(key, record = true) {
       const t = turn, row = typeRow(key), db = getWriteClient();
-      if (!db || LOCKED_TYPES.includes(key)) return;
+      if (!db || key === PERIOD_KEY) return;
       const { data: used, error } = await db.from('trips').select('id').eq('created_by', key);
       if (error) { showToast(`Could not delete ${row.label}: ${error.message}`); return; }
       const ids = used.map(x => x.id);
@@ -1444,9 +1454,11 @@
     }
 
     function renderColorChips(calendar) {
+      const period = calendar !== 'personal' ? ''
+        : `<button type="button" class="chip chip-period" data-person="${PERIOD_KEY}" title="Logs a period: it shows as 🩸 on the date line">🩸 Period</button>`;
       document.getElementById('colorChips').innerHTML = [['', 'None'], ...kindsOf(calendar).map(k => [k, typeLabel(k)])]
         .map(([key, label]) => `<button type="button" class="chip" data-person="${key}"><span class="dot ${key || 'unset'}"></span>${escapeHtml(label)}</button>`)
-        .join('');
+        .join('') + period;
     }
 
     // "Edit colors" in the entry box: a row per category on that entry's
@@ -1459,19 +1471,16 @@
         const color = typeColor(key), label = escapeHtml(typeLabel(key));
         if (confirmDel?.key === key) {
           const n = confirmDel.count;
-          return `<div class="te-row te-confirm" data-key="${key}"><span>Delete <b>${label}</b>?${n ? ` ${n} ${n === 1 ? 'entry' : 'entries'} will have no color.` : ''}</span>`
+          return `<div class="te-row te-confirm" data-key="${key}"><span>Delete <b>${label}</b>?${n ? ` ${n} ${n === 1 ? 'entry' : 'entries'} will have no color.` : ''}${TYPE_NOTES[key] ? ' ' + TYPE_NOTES[key] : ''}</span>`
             + `<button type="button" class="te-yes">Delete</button><button type="button" class="te-no">Keep</button></div>`;
         }
         const palette = paletteFor !== key ? '' : `<div class="te-palette">${PALETTE.map(([c, name]) =>
           `<button type="button" data-color="${c}" class="${c.toLowerCase() === color.toLowerCase() ? 'on' : ''}" style="background:${c}" title="${name}" aria-label="${name}"></button>`).join('')}</div>`;
-        const del = LOCKED_TYPES.includes(key) ? '<span class="te-del-space"></span>'
-          : `<button type="button" class="te-del" aria-label="Delete ${label}" title="Delete">×</button>`;
+        const del = `<button type="button" class="te-del" aria-label="Delete ${label}" title="Delete">×</button>`;
         return `<div class="te-row" data-key="${key}"><button type="button" class="te-swatch" style="background:${color}" aria-expanded="${paletteFor === key}" aria-label="Change the color of ${label}" title="Change the color"></button>`
           + `<input type="text" class="te-label" value="${label}" maxlength="40" autocomplete="off" aria-label="Name of ${label}">${del}</div>${palette}`;
       }).join('');
-      const locked = kinds.filter(k => LOCKED_TYPES.includes(k)).map(k => escapeHtml(typeLabel(k)));
-      const lockedNote = !locked.length ? '' : `<div class="hint">${locked.length > 1 ? locked.slice(0, -1).join(', ') + ' and ' + locked.at(-1) : locked[0]} stay, because the calendar uses them. You can still rename them and change their colors.</div>`;
-      document.getElementById('typeEditor').innerHTML = rows + `<button type="button" class="link-btn te-add">+ Add a category</button>` + lockedNote;
+      document.getElementById('typeEditor').innerHTML = rows + `<button type="button" class="link-btn te-add">+ Add a category</button>`;
     }
     function showTypeEditor(on) {
       editingTypes = on;

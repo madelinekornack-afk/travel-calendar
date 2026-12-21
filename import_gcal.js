@@ -121,9 +121,15 @@ async function main() {
   if (seenErr) throw seenErr;
   const seenSet = new Set(seen.map(r => r.uid));
 
+  // She can delete the Flight or Hotel category (2026-12-21): then they come in with no color.
+  const { data: kinds, error: kindsErr } = await db.from('trip_types').select('key').eq('calendar', 'personal');
+  if (kindsErr) throw kindsErr;
+  const hasKind = new Set(kinds.map(k => k.key));
+
   for (const { uid, ...trip } of trips.filter(t => !seenSet.has(t.uid))) {
+    const kind = trip.name.startsWith('✈️') ? 'flight' : 'hotel';
     const { data, error } = await db.from('trips')
-      .insert({ ...trip, created_by: trip.name.startsWith('✈️') ? 'flight' : 'hotel', calendar: 'personal' }).select('id').single();
+      .insert({ ...trip, created_by: hasKind.has(kind) ? kind : null, calendar: 'personal' }).select('id').single();
     if (error) throw error;
     const { error: logErr } = await db.from('gcal_imports').insert({ uid, trip_id: data.id });
     if (logErr) throw logErr;
