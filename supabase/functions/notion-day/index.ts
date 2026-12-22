@@ -31,6 +31,10 @@
 // `create` dates a new card (today unless a day is sent), and `list` and
 // `board` give today's date to any open card made without one, as cards
 // added in the Notion app or on the phone are.
+// Leftovers (her ask 2026-12-21): an open card still dated a past day rolls
+// to today the same way, so what is left at the end of a day is on the next
+// day's list from midnight. The 5 AM task notion-todo-roll-dates does the
+// same for a day the calendar is not opened.
 // Back to Today (her ask 2026-12-18): a Now or Today card the calendar sends
 // to Next because its day is later comes back to Today on that day. Table
 // card_returns (RLS on, no policies: only this function reads it) holds
@@ -119,6 +123,7 @@ function card(p: any) {
     rich: segs(p.properties.Name?.title),
     status: p.properties.Status?.status?.name,
     date: p.properties.date?.date?.start || null,
+    end: p.properties.date?.date?.end || undefined,
     tags: (p.properties.Tag?.multi_select || []).map((o: any) => o.name),
     color: plain(p.properties.Color?.rich_text) || undefined,
     url: p.url,
@@ -144,18 +149,32 @@ async function query(token: string, filter: unknown) {
 }
 
 // Her day, not the server's: Notion dates are plain days in Pacific time.
-const todayPT = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+const PT = "America/Los_Angeles";
+const todayPT = () => new Date().toLocaleDateString("en-CA", { timeZone: PT });
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-// Gives today's date to every open card that has none. A card Notion will
-// not change stays undated until the next load.
-async function dateUndated(token: string, cards: any[]) {
+// A Notion date as it reads in Pacific time: "2026-12-21", or
+// "2026-12-21T10:15:00" when it has a time.
+const wall = (s: string) => DAY.test(s) ? s : new Date(s).toLocaleString("sv-SE", { timeZone: PT }).replace(" ", "T");
+// A date moved to start on `day`, with its time of day and length kept.
+function movedTo(day: string, start: string, end?: string) {
+  const by = Date.parse(day) - Date.parse(wall(start).slice(0, 10));
+  const move = (s: string) => new Date(Date.parse(wall(s).slice(0, 10)) + by).toISOString().slice(0, 10) + wall(s).slice(10);
+  return { start: move(start), end: end ? move(end) : null, ...(DAY.test(start) ? {} : { time_zone: PT }) };
+}
+// Gives today's date to every open card that has none or a past one, five at
+// a time (Notion limits how fast). A card Notion will not change keeps what
+// it has until the next load.
+async function dateToday(token: string, cards: any[]) {
   const today = todayPT();
-  await Promise.all(cards.filter((c) => !c.date && c.status !== "Done").map(async (c) => {
-    try {
-      await notion(token, `pages/${c.id}`, "PATCH", { properties: { date: { date: { start: today } } } });
-      c.date = today;
-    } catch { /* tried again on the next load */ }
-  }));
+  const due = cards.filter((c) => c.status !== "Done" && (!c.date || wall(c.date).slice(0, 10) < today));
+  for (let i = 0; i < due.length; i += 5) {
+    await Promise.all(due.slice(i, i + 5).map(async (c) => {
+      try {
+        const p = await notion(token, `pages/${c.id}`, "PATCH", { properties: { date: { date: movedTo(today, c.date || today, c.end) } } });
+        Object.assign(c, { date: card(p).date, end: card(p).end });
+      } catch { /* tried again on the next load */ }
+    }));
+  }
   return cards;
 }
 
@@ -424,7 +443,7 @@ Deno.serve(async (req) => {
 
     // ----- Day tab (unchanged behavior) -----
     if (!action || action === "list") {
-      const cards = await dateUndated(token, await query(token, { or: ["Now", "Today"].map((s) => ({ property: "Status", status: { equals: s } })) }));
+      const cards = await dateToday(token, await query(token, { or: ["Now", "Today"].map((s) => ({ property: "Status", status: { equals: s } })) }));
       return json({ cards });
     }
 
@@ -448,7 +467,7 @@ Deno.serve(async (req) => {
     // ----- Board tab -----
     // Every card, Done included: her Notion board shows a Done column (2026-12-08).
     if (action === "board") {
-      const cards = await returnDue(token, await dateUndated(token, await query(token, undefined)));
+      const cards = await returnDue(token, await dateToday(token, await query(token, undefined)));
       return json({ cards, at: new Date().toISOString() });
     }
 
