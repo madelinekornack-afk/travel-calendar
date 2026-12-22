@@ -519,18 +519,17 @@
     .dblock.c-appt :is(.t, .when, .where, .has-notes) { color: #fff; }
     :is(.dcard, .bcard).c-appt { --muted: #4F4326; --accent: #7A2E16; }   /* small text stays readable on the dark yellow */
     .dcard.c-appt .st { color: var(--muted); }
-    /* Activity / Plans: her color from the Calendar tab, and it follows if she
-       changes it there; --plans-on is the text that reads on it. */
-    :is(.dcard, .dblock, .bcard, .sw).c-plans { background: color-mix(in srgb, var(--plans) 92%, var(--paper)); border-color: transparent; }
-    :is(.dcard, .dblock, .bcard).c-plans { --muted: var(--plans-on); --accent: var(--plans-on); color: var(--plans-on); }
-    :is(.dcard, .dblock).c-plans :is(.when, .where, .has-notes, .st) { color: inherit; }
+    /* .c-plans and the colors without a meaning come from the page: see PICK_COLORS. */
     :is(.dcard, .dblock, .bcard, .sw).c-me { background: var(--me-bg); border-color: var(--me-line); }   /* Maddy things */
     :is(.dcard, .dblock, .bcard, .sw).c-phil { background: #E3EDF4; border-color: #C9DBE7; }    /* Ask Phil */
     :is(.dcard, .dblock, .bcard, .sw).c-grey { background: #F4F1EC; border-color: #E6E0D6; }    /* Paused, Backlog */
-    /* Picking a color: a row in the card panel, a small popover for a block. */
-    .cp-colors, .pop-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    /* Picking a color, in the card panel and in the box for a block: None or
+       Auto, then rows of seven. */
+    .cp-colors, .pop-colors { display: grid; grid-template-columns: auto repeat(7, 20px); justify-content: start; align-items: center; gap: 9px 10px; }
+    :is(.cp-colors, .pop-colors) .sw:nth-child(7n+2) { grid-column-start: 2; }
     .cp-colors { margin: -6px 0 14px; }
-    .sw { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); background: #fff; cursor: pointer; padding: 0; }
+    .sw { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); background: #fff; cursor: pointer; padding: 0; position: relative; }
+    .sw::after { content: ''; position: absolute; inset: -6px; }   /* a click between two dots still picks one */
     .sw.on { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); }
     .sw-auto { border: 1px dashed var(--line); background: #fff; color: var(--ink-soft); border-radius: 10px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
     .sw-auto.on { border: 1px solid var(--ink); color: var(--ink); }
@@ -548,6 +547,7 @@
     .pop-row > svg { width: 16px; height: 16px; color: var(--muted); }
     .pop-row.top { align-items: start; }
     .pop-row.top > svg { margin-top: 8px; }
+    .pop-row.top:has(> .pop-colors) > svg { margin-top: 3px; }
     .color-pop .cp-tags { margin: 0; }
     .color-pop .cp-tags button { padding: 3px 10px; border-radius: 6px; }
     .pop-time { display: flex; align-items: center; gap: 5px; color: var(--ink-soft); white-space: nowrap; }
@@ -1322,12 +1322,13 @@
     // chip and never show in the category list, so renaming a category can
     // never turn entries into periods (it did on 2026-12-21).
     const PERIOD_KEY = 'period';
-    // The colors she can pick: soft ones carry ink text, deeper ones white.
+    // The colors she can pick for a category, and for a block or a card
+    // (PICK_COLORS): soft ones carry ink text, deeper ones white.
     const PALETTE = [
       ['#A9C0D6', 'Powder blue', 'ink'], ['#AFC2A0', 'Sage', 'ink'], ['#EED593', 'Butter', 'ink'], ['#F0BFA4', 'Peach', 'ink'],
       ['#E8B4BC', 'Blush', 'ink'], ['#C7B9DC', 'Lavender', 'ink'], ['#A9D1C6', 'Seafoam', 'ink'], ['#D9CBB8', 'Oat', 'ink'],
       ['#5F7E9C', 'Slate blue', 'white'], ['#6F8A62', 'Moss', 'white'], ['#D9A441', 'Honey', 'white'], ['#C47A5E', 'Clay', 'white'],
-      ['#B76E7E', 'Rose', 'white'], ['#866A9E', 'Plum', 'white'], ['#4F8A8B', 'Teal', 'white'], ['#4A4F57', 'Charcoal', 'white'],
+      ['#B76E7E', 'Rose', 'white'], ['#866A9E', 'Plum', 'white'], ['#4F8A8B', 'Deep teal', 'white'], ['#4A4F57', 'Charcoal', 'white'],
     ];
     const TYPES_CACHE = 'tripTypes';
     const KEY_RE = /^[a-z][a-z0-9-]{0,30}$/;
@@ -2581,6 +2582,21 @@
     // (OLD_PICKS for cards, OLD_CLASSES for blocks).
     const PICK_COLORS = [['brown', 'c-brown', 'Work'], ['green', 'c-m', 'Maxinomics'], ['yellow', 'c-ret', 'Out of the house'],
                          ['gold', 'c-appt', 'Appointment'], ['rose', 'c-plans', 'Activity / Plans'], ['pink', 'c-me', 'Maddy things'], ['blue', 'c-phil', 'Ask Phil']];
+    // The rest of her palette, with no meaning attached (her ask 2026-12-21,
+    // "id like to be able to choose fom more colors here"). Honey and Rose are
+    // already there, as gold and rose. The rules go before the stylesheet, so
+    // picked, dragged and faded blocks still look that way. Activity / Plans
+    // shares them, in her color from the Calendar tab.
+    const pickRules = [['c-plans', 'var(--plans)', 'var(--plans-on)']];
+    PALETTE.filter(([hex]) => ![TYPE_DEFAULTS.appt, TYPE_DEFAULTS.plans].includes(hex)).forEach(([hex, label]) => {
+      const name = label.toLowerCase().replace(' ', '-');
+      PICK_COLORS.push([name, 'c-' + name, label]);
+      pickRules.push(['c-' + name, hex, textOn(hex)]);
+    });
+    document.head.insertAdjacentHTML('afterbegin', `<style>${pickRules.map(([cls, color, on]) => `
+      :is(.dcard, .dblock, .bcard, .sw).${cls} { background: color-mix(in srgb, ${color} 92%, var(--paper)); border-color: transparent; }
+      :is(.dcard, .dblock, .bcard).${cls} { --muted: ${on}; --accent: ${on}; color: ${on}; }
+      :is(.dcard, .dblock).${cls} :is(.when, .where, .has-notes, .st) { color: inherit; }`).join('')}</style>`);
     const OLD_PICKS = { slate: 'green', teal: 'brown', orange: 'pink', red: 'pink', purple: 'pink' };
     const OLD_CLASSES = { 'c-slate': 'c-m', 'c-work': 'c-brown', 'c-orange': 'c-me', 'c-red': 'c-me', 'c-shop': 'c-me', 'c-wed': 'c-me' };
     const pickName = name => OLD_PICKS[name] || name || '';
@@ -5371,7 +5387,7 @@
         : `<input class="pop-name" type="text" aria-label="Name" autocomplete="off" placeholder="What is it?" value="${escapeHtml(card ? card.title : b.title)}">`)
         + (b.list ? '' : row('time', slot('time')))
         + row('tags', slot('tags'))
-        + row('color', '<div data-slot="colors" class="pop-colors" aria-label="Color"></div>')
+        + row('color', '<div data-slot="colors" class="pop-colors" aria-label="Color"></div>', 'top')
         + (card ? '' : row('notes', `<textarea class="pop-notes" rows="1" aria-label="Notes" placeholder="Add notes">${escapeHtml(b.notes || '')}</textarea>`, 'top'))
         + (b === draft
           ? row('board', slot('board')) + '<div class="pop-foot"><button type="button" class="btn-secondary" data-cancel>Cancel</button><button type="button" class="btn-primary" data-add>Add</button></div>'
