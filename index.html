@@ -640,10 +640,10 @@
     .day-drop-line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ink); z-index: 5; pointer-events: none; }
     body.day-mode .calendar-wrapper, body.day-mode .legend { display: none; }
     .day-phone-nav { display: none; }
-    /* Each day is a column of the timeline: one on the Day tab, seven on the Week tab. */
+    /* Each day is a column of the timeline: one on the Day tab, eight on the Week tab (WEEK_DAYS). */
     .day-col { position: absolute; top: 0; bottom: 0; }
     .day-col + .day-col { border-left: 1px solid var(--line); }
-    body.week-mode .day-allday { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px 0; align-items: start; }
+    body.week-mode .day-allday { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px 0; align-items: start; }
     .wk-day { grid-row: 1; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
     .day-allday .wk-day, .day-allday .wk-bar { margin: 0 4px; min-width: 0; }
     .wk-bar { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -984,7 +984,7 @@
       .day-side { width: auto; overflow: visible; padding-bottom: 12px; }
       .day-scroll { overflow: visible; }
       body.week-mode .day-main { overflow-x: auto; }
-      body.week-mode .day-allday, body.week-mode .day-scroll { min-width: 600px; }
+      body.week-mode .day-allday, body.week-mode .day-scroll { min-width: 960px; }
       body.day-mode .mobile-weekday-bar { display: none !important; }
       .day-phone-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
       .day-phone-nav strong { font-family: var(--serif); font-size: 20px; font-weight: 500; }
@@ -1271,7 +1271,7 @@
     // ('personal' or 'maxinomics') and Day plans one date across both.
     // The Board tab is the Day view with the whole Notion board in place of
     // the Now + Today list, so boardMode always comes with dayMode. The Week
-    // tab is the Day view with five days side by side (weekMode).
+    // tab is the Day view with eight days side by side (weekMode).
     const CALENDARS = ['personal', 'maxinomics'];
     const VIEWS = ['day', 'board', 'week'];
     const TAB_STORAGE = 'calendarTab';
@@ -2509,11 +2509,13 @@
     // the card's date in Notion to that day, and ✓ marks the card Done there.
     const DAY_START = 6 * 60, DAY_END = 24 * 60, HOUR_PX = 56, SNAP = 15, DEFAULT_LEN = 30;
     let dayDate = toLocalDateStr(new Date());
-    // The Week tab shows five days from dayDate, which opens on today (her ask
-    // 2026-12-15: days gone by are not needed, and five are wider than seven).
+    // The Week tab shows eight days from dayDate, which opens on today: a full
+    // week, through the same weekday (her ask 2026-12-23, Dec 23 through 30;
+    // five before). Days gone by are not needed (her ask 2026-12-15). The
+    // .day-allday grid in the CSS has the same number of columns.
     // The arrows slide it one day, so a press back from today still shows today
-    // (her asks 2026-12-16: five days was too far, then three).
-    const WEEK_DAYS = 5;
+    // (her asks 2026-12-16).
+    const WEEK_DAYS = 8;
     const daysFrom = day => Array.from({ length: WEEK_DAYS }, (_, i) => shiftDate(day, i));
     const viewDays = () => weekMode ? daysFrom(dayDate) : [dayDate];
     let notionState = 'loading';
@@ -2911,7 +2913,7 @@
     function shiftDay(n) {
       dayDate = shiftDate(dayDate, n);
       selectedCard = null;
-      if (weekMode) renderDay();   // four of the five days are here already; the new one fills in
+      if (weekMode) renderDay();   // all but one of the days are here already; the new one fills in
       loadDay();
     }
 
@@ -3113,7 +3115,7 @@
     }
     // Where a new block pressed there starts.
     const slotAt = clientY => Math.max(DAY_START, Math.min(DAY_END - SNAP, Math.floor(minuteAt(clientY) / SNAP) * SNAP));
-    // The day under the pointer (the Week tab has seven columns), and its column.
+    // The day under the pointer (the Week tab has a column a day), and its column.
     function timelineDayAt(clientX) {
       const days = viewDays();
       const r = document.getElementById('dayTimeline').getBoundingClientRect();
@@ -4676,7 +4678,7 @@
     }
     // + Add a card under the To do list (her ask 2026-12-14): the card shows
     // in the list and in Today on the Board. It is dated the day shown, or
-    // today on five days that hold today (and on days gone by). Dated a later
+    // today on a Week that holds today (and on days gone by). Dated a later
     // day, it goes to Next, as any card dated there does.
     const sideAddEl = document.getElementById('sideAdd'), sideAddBtn = document.getElementById('sideAddBtn');
     window.openSideAdd = () => {
