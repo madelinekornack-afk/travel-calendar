@@ -2941,11 +2941,11 @@
       document.getElementById('dayPhoneTitle').textContent = weekMode ? range : d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     }
 
-    // The columns the list shows. Day shows Now and Today; on a later day it
-    // shows Next too, since a card moved to a later day goes to Next (her note
-    // 2026-12-16: one moved to Dec 22 was not there on Dec 22). Never Paused,
-    // Backlog or Done (her rule 2026-12-19: only Now, Today and Next).
-    const listColumns = () => weekMode || dayDate > toLocalDateStr(new Date()) ? ['Now', 'Today', 'Next'] : ['Now', 'Today'];
+    // The columns the list shows, on every day and on Week. Never Paused,
+    // Backlog or Done (her rule 2026-12-19: only Now, Today and Next). Today's
+    // Day list left Next out until 2026-12-23, so a Next card dated today
+    // showed on Week but not on Day.
+    const LIST_COLUMNS = ['Now', 'Today', 'Next'];
     function renderDaySide() {
       if (dd && dd.live && dd.kind === 'card' && !dd.onBoard) { sideDirty = true; return; }   // redraws after the drag
       const placed = new Set(dayBlocks.filter(holds).map(b => b.notion_id));
@@ -2960,7 +2960,7 @@
       const days = viewDays(), last = days[days.length - 1];
       const first = days.includes(toLocalDateStr(new Date())) ? '' : days[0];
       const inWeek = c => dayOf(c) ? dayOf(c) >= first && dayOf(c) <= last : isOpenStatus(c.status) || (weekMode && c.status === 'Next');
-      const dayCards = listColumns()
+      const dayCards = LIST_COLUMNS
         .flatMap(st => columnOrder(boardCards.filter(c => c.status === st), st))
         .filter(c => !isDivider(c) && inWeek(c));
       const cards = dayCards.filter(c => !placed.has(c.id));
@@ -3336,8 +3336,8 @@
     // Drag a block off the timeline onto the To do list (her ask 2026-12-14,
     // "kind of like a backlog"): it leaves the calendar and waits in the
     // list. A card's block gives its card back to the list on the same day;
-    // a card in a column the list does not show (Paused, Backlog, Done, or Next on
-    // today's Day tab) goes to Today. A block she added becomes a card on its
+    // a card in a column the list does not show (Paused, Backlog or
+    // Done) goes to Today. A block she added becomes a card on its
     // day, or today if that day has passed: in Today, or Next for a later
     // day. With Notion off, a block she added stays put.
     async function blockToList(b) {
@@ -3345,7 +3345,7 @@
       if (b.notion_id) {
         const c = boardCards.find(x => x.id === b.notion_id);
         removeBlock(b);
-        if (c && !listColumns().includes(c.status)) moveCard(c.id, 'Today');
+        if (c && !LIST_COLUMNS.includes(c.status)) moveCard(c.id, 'Today');
         return;
       }
       if (!notionReady()) { renderDay(); return; }
@@ -3373,9 +3373,9 @@
       if (b.notion_id) {
         const c = boardCards.find(x => x.id === b.notion_id);
         if (!c) return;
-        const listed = !holds(b) && listColumns().includes(c.status);
+        const listed = !holds(b) && LIST_COLUMNS.includes(c.status);
         if (!b.part) updateBlock(b, { part: true });
-        if (!listColumns().includes(c.status)) moveCard(c.id, 'Today');
+        if (!LIST_COLUMNS.includes(c.status)) moveCard(c.id, 'Today');
         if (listed) showMessage('That card is already in the To do list.', 'success');
         return;
       }
