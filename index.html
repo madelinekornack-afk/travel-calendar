@@ -873,6 +873,7 @@
     .log-icon small { font-size: 11px; font-weight: 600; color: var(--ink-soft); margin-left: 1px; }
     .cycle-icon { pointer-events: auto; cursor: pointer; }
     .cycle-icon.projected { opacity: 0.45; }
+    .cycle-icon.estimate { cursor: default; }
     /* Fertile days: a dot beside the date that grows and darkens toward the
        peak. Level 1 is a ring, level 2 a fill, level 3 a big dark dot with a halo. */
     .fdot { display: inline-block; flex: none; border-radius: 50%; pointer-events: auto; }
@@ -1823,37 +1824,51 @@
     // fertile from 5 days before ovulation to the day after. The odds peak in
     // the 2 days before ovulation and on the day itself (level 3), are fair
     // 3 to 4 days before (level 2) and low at the edges (level 1). After the last
-    // period entered, the next one is projected from the average cycle.
+    // period entered, periods are projected one average cycle at a time through
+    // the end of the month a year from today. A gap outside 15 to 45 days (a
+    // doubled or a missed entry) is left out of the average.
     const CYCLE_KEYS = ['period', 'fertile'];
-    let fertileCache = { trips: null, days: new Map() };
+    const PROJECT_MONTHS = 12;
+    let cycleCache = { trips: null, fertile: new Map(), projected: new Set() };
     const FERTILE_LEVEL = { '-5': 1, '-4': 2, '-3': 2, '-2': 3, '-1': 3, '0': 3, '1': 1 };
     const FERTILE_LABEL = ['', 'Possibly fertile', 'Fertile', 'Most fertile'];
-    function fertileDays() {
-      if (fertileCache.trips === trips) return fertileCache.days;
+    function cycleDays() {
+      if (cycleCache.trips === trips) return cycleCache;
       const starts = [...new Set(trips.filter(t => t.created_by === 'period')
         .map(t => t.start_date.split('T')[0]))].sort();
-      const days = new Map();  // date -> level 1..3
+      const fertile = new Map();  // date -> level 1..3
+      const projected = new Set();  // projected period starts, not entered
       if (starts.length >= 2) {
-        const gaps = starts.slice(1).map((d, i) => Math.round((new Date(d) - new Date(starts[i])) / 864e5));
-        const avg = Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length);
-        const nexts = [...starts.slice(1), addDays(starts[starts.length - 1], avg)];
+        const gaps = starts.slice(1).map((d, i) => Math.round((new Date(d) - new Date(starts[i])) / 864e5))
+          .filter(g => g >= 15 && g <= 45);
+        const avg = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : 0;
+        const now = new Date();
+        const horizon = toLocalDateStr(new Date(now.getFullYear(), now.getMonth() + PROJECT_MONTHS + 1, 0));
+        const nexts = starts.slice(1);
+        // A cycle counts while its fertile days (from 19 days before the period) are in range.
+        for (let next = addDays(starts[starts.length - 1], avg); avg && addDays(next, -19) <= horizon; next = addDays(next, avg)) {
+          nexts.push(next);
+          if (next <= horizon) projected.add(next);
+        }
         nexts.forEach(next => {
           const ovulation = addDays(next, -14);
           for (let k = -5; k <= 1; k++) {
             const d = addDays(ovulation, k);
-            days.set(d, Math.max(days.get(d) || 0, FERTILE_LEVEL[k]));
+            fertile.set(d, Math.max(fertile.get(d) || 0, FERTILE_LEVEL[k]));
           }
         });
       }
-      fertileCache = { trips, days };
-      return days;
+      cycleCache = { trips, fertile, projected };
+      return cycleCache;
     }
 
     function cycleMarks(dateStr) {
       if (activeCalendar !== 'personal') return '';
       const periods = trips.filter(t => t.created_by === 'period' && t.start_date.split('T')[0] === dateStr)
         .map(t => `<span class="log-icon cycle-icon${t.name.includes('?') ? ' projected' : ''}" title="${escapeHtml(t.name)} (click to change)" onclick="event.stopPropagation(); editTrip('${t.id}')">🩸</span>`);
-      const level = fertileDays().get(dateStr);
+      const { fertile, projected } = cycleDays();
+      if (projected.has(dateStr)) periods.push('<span class="log-icon cycle-icon projected estimate" title="Period (estimate)">🩸</span>');
+      const level = fertile.get(dateStr);
       if (level) periods.push(`<span class="fdot fl-${level}" title="${FERTILE_LABEL[level]} (estimate)"></span>`);
       return periods.join('');
     }
