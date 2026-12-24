@@ -542,6 +542,7 @@
     .pop-name::placeholder { color: var(--muted); }
     .pop-name.need { border-bottom-color: var(--accent); }
     div.pop-name { cursor: text; overflow-wrap: anywhere; }
+    textarea.pop-name { resize: none; overflow: hidden; overflow-wrap: anywhere; }
     .pop-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 11px; align-items: center; padding: 5px 0; }
     .pop-row:has(> [data-slot]:empty) { display: none; }
     .pop-row > svg { width: 16px; height: 16px; color: var(--muted); }
@@ -5401,7 +5402,7 @@
       const slot = name => `<div data-slot="${name}"${name === 'time' ? ' class="pop-time"' : ''}></div>`;
       colorPop.innerHTML = (b.list
         ? `<div class="pop-name" contenteditable="true" role="textbox" aria-label="Name">${nameHtml(card.title, card.rich)}</div>`
-        : `<input class="pop-name" type="text" aria-label="Name" autocomplete="off" placeholder="What is it?" value="${escapeHtml(card ? card.title : b.title)}">`)
+        : `<textarea class="pop-name" rows="1" aria-label="Name" autocomplete="off" placeholder="What is it?">${escapeHtml(card ? card.title : b.title)}</textarea>`)
         + (b.list ? '' : row('time', slot('time')))
         + row('tags', slot('tags'))
         + row('color', '<div data-slot="colors" class="pop-colors" aria-label="Color"></div>', 'top')
@@ -5412,7 +5413,7 @@
       refreshColorPop();
       colorPop.hidden = false;
       colorPop.scrollTop = 0;
-      fitNotes();
+      fitFields();
       const w = colorPop.offsetWidth, h = colorPop.offsetHeight, gap = 10;
       const el = weekMode && !b.list && (r || document.querySelector(`.dblock[data-block="${b.id}"]`)?.getBoundingClientRect());
       let left = x - w / 2, top = (r ? r.bottom - gap : y) + gap + 2;
@@ -5433,12 +5434,17 @@
       const r = el.getBoundingClientRect();
       openColorPop({ notion_id: id, list: true }, r.left + r.width / 2, r.bottom, r);
     }
-    // The notes field grows with its text; the box moves up if it would leave the screen.
-    function fitNotes() {
-      const n = colorPop.querySelector('.pop-notes');
-      if (!n) return;
-      n.style.height = 'auto';
-      n.style.height = Math.min(150, n.scrollHeight + 2) + 'px';
+    // The name and the notes grow with their text, so a long name wraps and
+    // shows whole (her ask 2026-12-23); the box moves up if it would leave the
+    // screen.
+    function fitFields() {
+      const grow = (el, most) => {
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = Math.min(most, el.scrollHeight + el.offsetHeight - el.clientHeight) + 'px';
+      };
+      grow(colorPop.querySelector('textarea.pop-name'), Infinity);
+      grow(colorPop.querySelector('.pop-notes'), 150);
       const over = colorPop.getBoundingClientRect().bottom - (innerHeight - 8);
       if (over > 0) colorPop.style.top = Math.max(8, parseFloat(colorPop.style.top) - over) + 'px';
     }
@@ -5532,8 +5538,11 @@
     });
     colorPop.addEventListener('input', (e) => {
       if (!colorFor) return;
-      if (e.target.matches('.pop-notes')) { if (colorFor === draft) draft.notes = e.target.value; fitNotes(); }
-      else if (e.target.matches('.pop-name') && colorFor === draft) { draft.title = e.target.value; e.target.classList.remove('need'); renderDay(); }
+      if (e.target.matches('.pop-notes')) { if (colorFor === draft) draft.notes = e.target.value; fitFields(); }
+      else if (e.target.matches('textarea.pop-name')) {
+        if (colorFor === draft) { draft.title = e.target.value; e.target.classList.remove('need'); renderDay(); }
+        fitFields();
+      }
     });
     // A new start keeps the length.
     colorPop.addEventListener('change', (e) => {
@@ -5543,7 +5552,7 @@
       const change = isStart ? { start_min: v, end_min: Math.min(DAY_END, v + now.end_min - now.start_min) } : { end_min: v };
       if (b !== draft) { updateBlock(b, change); return; }
       // An end she picks replaces a length typed in the name.
-      if (!isStart && draft.title.trim()) colorPop.querySelector('.pop-name').value = draft.title = now.title;
+      if (!isStart && draft.title.trim()) { colorPop.querySelector('.pop-name').value = draft.title = now.title; fitFields(); }
       Object.assign(draft, change);
       renderDay();
     });
@@ -5559,7 +5568,7 @@
       if (e.key === 'Enter' && (name || (e.target.matches('.pop-notes') && (e.metaKey || e.ctrlKey)))) { e.preventDefault(); closeColorPop(true); }
     });
     colorPop.addEventListener('paste', (e) => {
-      if (!e.target.closest || !e.target.closest('div.pop-name')) return;
+      if (!e.target.closest || !e.target.closest('.pop-name')) return;
       e.preventDefault();
       document.execCommand('insertText', false, (e.clipboardData.getData('text/plain') || '').replace(/\s*\n+\s*/g, ' '));
     });
