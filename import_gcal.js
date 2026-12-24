@@ -102,6 +102,29 @@ function toTrip(ev) {
   return { uid: ev.UID?.value, name, start_date: start.date, end_date: end < start.date ? start.date : end };
 }
 
+// One booking can reach Google Calendar several times (confirmation, reminder,
+// check-in email), each with its own UID and spelling: "The Notary Hotel" and
+// "AK THE NOTARY HOTEL". She or an assistant may also have added it by hand.
+const FILLER = new Set(['the', 'hotel', 'hotels', 'by', 'at', 'a', 'an', 'and']);
+const words = s => s.normalize('NFD').replace(/[\u0300-\u036f.'’]/g, '').toLowerCase()
+  .split(/[^a-z0-9]+/).filter(w => w && !FILLER.has(w));
+const isHotel = t => t.name.startsWith('🏨');
+const isFlight = t => t.name.startsWith('✈');
+const flightKey = t => {
+  const time = t.name.match(/\d{1,2}(:\d{2})?[ap]m/i)?.[0].toLowerCase();
+  const to = t.name.match(/\bto (.+)$/i)?.[1].trim().toLowerCase();
+  return time && to ? `${t.start_date} ${time} ${to}` : null;
+};
+function sameBooking(a, b) {
+  if (isFlight(a) && isFlight(b)) return !!flightKey(a) && flightKey(a) === flightKey(b);
+  if (!isHotel(a) || !isHotel(b)) return false;
+  // Sharing a night counts; checking out the day the other starts does not.
+  const nights = a.start_date === b.start_date || (a.start_date < b.end_date && b.start_date < a.end_date);
+  if (!nights) return false;
+  const [few, many] = [words(a.name), words(b.name)].sort((x, y) => x.length - y.length);
+  return few.length > 0 && few.every(w => many.includes(w));
+}
+
 async function main() {
   const url = process.env.GCAL_ICS_URL, key = process.env.TRIP_KEY;
   if (!url || !key) { console.log('GCAL_ICS_URL or TRIP_KEY not set; nothing to do.'); return; }
@@ -113,7 +136,7 @@ async function main() {
   const trips = events.map(toTrip).filter(t => t && t.uid && t.end_date >= since);
   console.log(`${events.length} events in feed, ${trips.length} upcoming flights/hotels.`);
   if (!trips.length) return;
-  let added = 0;
+  let added = 0, merged = 0;
 
   const { createClient } = require('@supabase/supabase-js');
   const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { headers: { 'x-trip-key': key } } });
@@ -126,18 +149,37 @@ async function main() {
   if (kindsErr) throw kindsErr;
   const hasKind = new Set(kinds.map(k => k.key));
 
+  // Everything already on the calendar, by hand or by an earlier run.
+  const { data: current, error: currentErr } = await db.from('trips')
+    .select('id, name, start_date, end_date').eq('calendar', 'personal').gte('end_date', since);
+  if (currentErr) throw currentErr;
+
   for (const { uid, ...trip } of trips.filter(t => !seenSet.has(t.uid))) {
+    const match = current.find(t => sameBooking(t, trip));
+    if (match) {
+      // Keep the entry that is there; only a longer stay changes it.
+      if (isHotel(trip) && trip.end_date > match.end_date) {
+        const { error } = await db.from('trips').update({ end_date: trip.end_date }).eq('id', match.id);
+        if (error) throw error;
+        match.end_date = trip.end_date;
+      }
+      const { error } = await db.from('gcal_imports').insert({ uid, trip_id: match.id });
+      if (error) throw error;
+      merged++;
+      continue;
+    }
     const kind = trip.name.startsWith('✈️') ? 'flight' : 'hotel';
     const { data, error } = await db.from('trips')
       .insert({ ...trip, created_by: hasKind.has(kind) ? kind : null, calendar: 'personal' }).select('id').single();
     if (error) throw error;
     const { error: logErr } = await db.from('gcal_imports').insert({ uid, trip_id: data.id });
     if (logErr) throw logErr;
+    current.push({ ...trip, id: data.id });
     added++;
   }
   // Counts only: the run logs of this public repo are visible to anyone.
-  console.log(`Added ${added}.`);
+  console.log(`Added ${added}, already there ${merged}.`);
 }
 
 if (require.main === module) main().catch(e => { console.error(e.message || e); process.exit(1); });
-module.exports = { parseIcs, toTrip };
+module.exports = { parseIcs, toTrip, sameBooking };
