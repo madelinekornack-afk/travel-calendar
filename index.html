@@ -503,6 +503,10 @@
       padding: 8px 10px; margin-bottom: 6px; font-size: 13px; line-height: 1.35;
       cursor: grab; user-select: none; -webkit-user-select: none;
     }
+    /* A name can hold line breaks (Shift+Enter in its box): they show on the
+       To do list, the timeline and the Board. A short block's name stays on
+       one line (its nowrap rule turns the break into a space). */
+    .dcard .dn, .dblock .t, .bcard .bt { white-space: pre-line; }
     .dcard .dt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
     .dcard .bdate { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
     .dcard .bdate:hover { color: var(--ink); }
@@ -541,7 +545,7 @@
     .pop-name:focus { outline: none; border-bottom-color: var(--ink); }
     .pop-name::placeholder { color: var(--muted); }
     .pop-name.need { border-bottom-color: var(--accent); }
-    div.pop-name { cursor: text; overflow-wrap: anywhere; }
+    div.pop-name { cursor: text; overflow-wrap: anywhere; white-space: pre-wrap; }
     textarea.pop-name { resize: none; overflow: hidden; overflow-wrap: anywhere; }
     .pop-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 11px; align-items: center; padding: 5px 0; }
     .pop-row:has(> [data-slot]:empty) { display: none; }
@@ -753,7 +757,7 @@
     .line { outline: none; white-space: pre-wrap; word-break: break-word; cursor: text; }
     .line b { font-weight: 700; }
     .line:empty::before { content: attr(data-placeholder); color: var(--muted); }
-    .cp-title { width: 100%; border: none; border-bottom: 1px solid transparent; background: none; font-family: var(--serif); font-size: 21px; font-weight: 500; line-height: 1.25; color: var(--ink); padding: 2px 0; outline: none; }
+    .cp-title { white-space: pre-wrap; width: 100%; border: none; border-bottom: 1px solid transparent; background: none; font-family: var(--serif); font-size: 21px; font-weight: 500; line-height: 1.25; color: var(--ink); padding: 2px 0; outline: none; }
     .cp-title:focus { border-bottom-color: var(--line); }
     /* Date: one click for today or tomorrow, a calendar for anything later. */
     .cp-when { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0 12px; }
@@ -3301,7 +3305,7 @@
     // long it is: "Meditate 20m", "Gimbal 2h".
     function draftBlock() {
       let title = draft.title.trim(), { end_min } = draft;
-      const tail = title.match(/^(.*\S)\s+(\d+(?:\.\d+)?\s*(?:h|hr|hrs|hour|hours)(?:\s*\d+\s*(?:m|min|mins)?)?|\d+\s*(?:m|min|mins|minutes))$/i);
+      const tail = title.match(/^(.*\S)\s+(\d+(?:\.\d+)?\s*(?:h|hr|hrs|hour|hours)(?:\s*\d+\s*(?:m|min|mins)?)?|\d+\s*(?:m|min|mins|minutes))$/is);
       const len = tail ? parseLength(tail[2]) : 0;
       if (len >= 5) { title = tail[1]; end_min = Math.min(DAY_END, draft.start_min + len); }
       return { id: 'draft', day: draft.day, title: title || 'New', color: draft.color ?? ownColor(title, draft.tags),
@@ -3472,17 +3476,23 @@
       return m ? `<b data-auto>${escapeHtml(m[1])}</b>${escapeHtml(t.slice(m[1].length))}` : escapeHtml(t);
     }
     const sameRich = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
-    // Read a line's text and bold pieces back out of the page.
-    function readLine(el, trim = true) {
+    // Read a line's text and bold pieces back out of the page. `lines` keeps
+    // its line breaks, for a card's name (her ask 2026-12-23: Shift+Enter is
+    // a new line there); a browser stores one as a line feed or as a <br>.
+    function readLine(el, trim = true, lines = false) {
       const parts = [];
+      const add = (t, bold) => {
+        const last = parts[parts.length - 1];
+        if (!t) return;
+        if (last && last.b === bold) last.t += t; else parts.push({ t, b: bold });
+      };
       (function walk(node, bold) {
         node.childNodes.forEach(n => {
           if (n.nodeType === 3) {
-            const t = n.nodeValue.replace(/\u00a0/g, ' ').replace(/\s*\n+\s*/g, ' ');
-            const last = parts[parts.length - 1];
-            if (!t) return;
-            if (last && last.b === bold) last.t += t; else parts.push({ t, b: bold });
+            const t = n.nodeValue.replace(/\u00a0/g, ' ');
+            add(lines ? t : t.replace(/\s*\n+\s*/g, ' '), bold);
           } else if (n.nodeType === 1) {
+            if (lines && n.tagName === 'BR') add('\n', bold);
             walk(n, bold || (/^(B|STRONG)$/.test(n.tagName) && !n.hasAttribute('data-auto')) || n.style.fontWeight === 'bold' || parseInt(n.style.fontWeight, 10) >= 600);
           }
         });
@@ -4380,7 +4390,7 @@
     // the line just moved to.
     panelEl.addEventListener('focusout', (e) => {
       if (quietRender || !panelCard || !e.target.matches || !e.target.matches('.line')) return;
-      const t = e.target, id = panelCard, v = readLine(t);
+      const t = e.target, id = panelCard, v = readLine(t, true, t.id === 'cpTitle');
       if (t.id === 'cpTitle') setTimeout(() => renameCard(id, v), 0);
       else if (t.id === 'cpNew') {
         const depth = newDepth;
@@ -5484,7 +5494,7 @@
       }
       colorFor = null;
       colorPop.hidden = true;
-      if (b.list) { if (save) renameCard(b.notion_id, readLine(input)); return; }   // an empty or unchanged name is left alone
+      if (b.list) { if (save) renameCard(b.notion_id, readLine(input, true, true)); return; }   // an empty or unchanged name is left alone
       const title = save && input.value.trim();
       if (card) { if (title && title !== card.title) renameCard(card.id, { text: title }); return; }
       const notes = colorPop.querySelector('.pop-notes').value.trim();
@@ -5539,7 +5549,7 @@
     colorPop.addEventListener('input', (e) => {
       if (!colorFor) return;
       if (e.target.matches('.pop-notes')) { if (colorFor === draft) draft.notes = e.target.value; fitFields(); }
-      else if (e.target.matches('textarea.pop-name')) {
+      else if (e.target.matches('.pop-name')) {
         if (colorFor === draft) { draft.title = e.target.value; e.target.classList.remove('need'); renderDay(); }
         fitFields();
       }
@@ -5564,8 +5574,9 @@
         if (e.key.toLowerCase() === 'b') document.execCommand('bold');
         return;
       }
-      // Enter is a new line in the notes; Command-Enter is done.
-      if (e.key === 'Enter' && (name || (e.target.matches('.pop-notes') && (e.metaKey || e.ctrlKey)))) { e.preventDefault(); closeColorPop(true); }
+      // In the name, Enter is done and Shift-Enter is a new line (her ask
+      // 2026-12-23). In the notes, Enter is a new line and Command-Enter is done.
+      if (e.key === 'Enter' && (name ? !e.shiftKey : e.target.matches('.pop-notes') && (e.metaKey || e.ctrlKey))) { e.preventDefault(); closeColorPop(true); }
     });
     colorPop.addEventListener('paste', (e) => {
       if (!e.target.closest || !e.target.closest('.pop-name')) return;
