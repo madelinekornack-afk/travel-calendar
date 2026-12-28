@@ -630,7 +630,7 @@
     .dblock.short .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .dblock.short .acts { top: 0; bottom: 0; }
     .dblock.short .acts button { height: auto; }
-    .dblock.fixed { color: var(--on, #fff); border: none; padding-right: 30px; opacity: .92; z-index: 2; }
+    .dblock.fixed { color: var(--on, #fff); border: none; opacity: .92; z-index: 2; }
     .dblock.fixed.done { opacity: .5; }   /* a calendar entry she checked off (her ask 2026-12-18) */
     .dblock.dragging, .dcard.dragging { opacity: .85; box-shadow: 0 6px 16px rgba(0,0,0,.18); z-index: 50; pointer-events: none; }
     /* Blocks picked to move together, and the box drawn to pick them (her ask 2026-12-17). */
@@ -3093,7 +3093,7 @@
         all.filter(i => i.fixed).forEach(i => {
           const h = Math.max(18, (i.e - i.s) * pxPerMin - 2);
           const t = i.fixed, short = h < 24;
-          col += `<div class="dblock fixed trip-badge ${t.created_by || 'unset'} ${t.done ? 'done' : ''} ${short ? 'short' : ''}" data-trip="${t.id}" style="${pos(i)};height:${h}px"><div class="t">${escapeHtml(t.name)}</div>${h > 30 ? whereHtml(t.notes) : ''}<div class="acts"><button data-act="done" title="${t.done ? 'Not done' : 'Done'}">✓</button></div><div class="grip top"></div><div class="grip bottom"></div></div>`;
+          col += `<div class="dblock fixed trip-badge ${t.created_by || 'unset'} ${t.done ? 'done' : ''} ${short ? 'short' : ''}" data-trip="${t.id}" style="${pos(i)};height:${h}px"><div class="t">${escapeHtml(t.name)}</div>${h > 30 ? whereHtml(t.notes) : ''}<div class="acts"><button data-act="done" title="${t.done ? 'Not done' : 'Done'}">✓</button><button data-act="remove" title="Delete from the calendar">×</button></div><div class="grip top"></div><div class="grip bottom"></div></div>`;
         });
         // Work first, so its meetings draw on top of it.
         all.filter(i => i.block).sort((a, b) => !!a.host - !!b.host).forEach(i => {
@@ -4923,11 +4923,11 @@
       toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 7000 : 4500);
     }
 
-    // Buttons on a block, and the ✓ on a timed calendar entry.
+    // Buttons on a block, and on a timed calendar entry.
     document.getElementById('dayTimeline').addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-act]');
       const tripEl = btn && e.target.closest('.dblock[data-trip]');
-      if (tripEl) { const t = dayTrips.find(x => String(x.id) === tripEl.dataset.trip); if (t) setTripDone(t); return; }
+      if (tripEl) { const t = dayTrips.find(x => String(x.id) === tripEl.dataset.trip); if (t) (btn.dataset.act === 'remove' ? removeTrip : setTripDone)(t); return; }
       const blockEl = e.target.closest('.dblock[data-block]');
       if (btn && blockEl) {
         const b = dayBlocks.find(x => x.id === blockEl.dataset.block);
@@ -5342,6 +5342,20 @@
       put(change);
       const saved = await writeBlock(db => db.from('trips').update(change).eq('id', t.id).select(), 'check it off');
       if (!saved) put(was);
+    }
+
+    // × on a timed calendar entry deletes it, for a plan that was cancelled
+    // (her ask 2026-12-28). The toast's Undo, or Cmd+Z, puts it back.
+    async function removeTrip(t) {
+      const step = turn, was = { id: t.id, ...only(t, TRIP_COLS) };
+      const hide = () => { dayTrips = dayTrips.filter(x => x.id !== t.id); renderDay(); };
+      hide();
+      const gone = await writeBlock(db => db.from('trips').delete().eq('id', t.id).select(), 'delete it');
+      if (!gone) { loadDay(); return; }
+      trips = trips.filter(x => x.id !== t.id);
+      hide();   // a reload may have read it back before it was deleted
+      remember(t.name, () => putTrips(db => [db.from('trips').insert(was)]), step);
+      toastUndo(`Deleted: ${shortTitle(t.name)}`, step);
     }
 
     // One box for a new block, a block on the timeline, and a card in the Day
